@@ -1,3 +1,13 @@
 spring:
   application:
     name: popeye-backend
+
+  datasource:
+    url: "${DB_URL:jdbc:mysql://127.0.0.1:3306/popeye}"
+    username: "${DB_USERNAME:popeye}"
+    password: "${DB_PASSWORD:popeye-local}"
+
+  data:
+    redis:
+      host: "${REDIS_HOST:127.0.0.1}"
+      port: "${REDIS_PORT:6379}"
