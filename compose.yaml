@@ -18,6 +18,20 @@ services:
       timeout: 5s
       retries: 20
 
+  flyway-dev:
+    image: flyway/flyway:12.11.0
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: "jdbc:mysql://mysql:3306/popeye?allowPublicKeyRetrieval=true&sslMode=DISABLED"
+      FLYWAY_USER: popeye
+      FLYWAY_PASSWORD: popeye-local
+    volumes:
+      - ./src/main/resources/db/migration:/popeye/schema:ro
+      - ./scripts/seed-popups:/popeye/seed:ro
+    entrypoint: ["/bin/sh", "/popeye/seed/migrate.sh"]
+
   redis:
     image: redis:7.4
     command: ["redis-server", "--appendonly", "yes"]

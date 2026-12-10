@@ -11,3 +11,10 @@ spring:
     redis:
       host: "${REDIS_HOST:127.0.0.1}"
       port: "${REDIS_PORT:6379}"
+
+popeye:
+  popups:
+    pagination:
+      default-page: "${POPUP_PAGINATION_DEFAULT_PAGE:0}"
+      default-size: "${POPUP_PAGINATION_DEFAULT_SIZE:20}"
+      max-size: "${POPUP_PAGINATION_MAX_SIZE:100}"
