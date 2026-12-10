@@ -24,5 +24,8 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: 테스트용 MySQL과 Redis 시작
+        run: docker compose up -d --wait --wait-timeout 120 mysql redis
+
       - name: 빌드 및 테스트
         run: ./gradlew build
