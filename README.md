@@ -2,7 +2,7 @@
 
 팝업 방문 시간대를 예약하는 서비스의 백엔드입니다. 회원 인증, 팝업 조회·관리, 예약 대기열, 예약 확정을 구현할 예정입니다.
 
-현재 Spring Boot 프로젝트 초기화와 로컬 실행 확인을 마쳤습니다. MySQL, Redis, Flyway는 저장 방식과 스키마가 정해진 뒤 연결합니다. GitHub Actions CI와 운영 배포는 이후 단계에서 구성합니다.
+로컬 개발 환경은 Docker Compose로 MySQL과 Redis를 실행하고, Flyway로 스키마와 개발용 팝업 데이터를 적용합니다.
 
 ## 시작하기
 
@@ -11,7 +11,8 @@ Java 21이 필요합니다. Gradle은 저장소에 포함된 Wrapper를 사용�
 ```bash
 git clone https://github.com/SSAFY-POPEYE/popeye-backend.git
 cd popeye-backend
-./gradlew build
+docker compose up -d
+docker compose wait flyway-dev
 ./gradlew bootRun
 ```
 
@@ -23,7 +24,17 @@ Windows에서는 `./gradlew` 대신 `.\gradlew.bat`를 실행합니다. IntelliJ
 curl http://localhost:8080/actuator/health
 ```
 
-`{"status":"UP"}`이 반환되면 애플리케이션이 정상적으로 시작된 상태입니다. 현재 로컬 실행에 DB나 Redis가 필요하지 않습니다.
+`{"status":"UP"}`이 반환되면 애플리케이션이 정상적으로 시작된 상태입니다.
+
+### 로컬 개발 DB와 시드
+
+MySQL은 `mysql-data` 볼륨을 사용합니다. `docker compose up -d`로 처음 시작하면 Flyway가 스키마를 만들고 `scripts/seed-popups/01.sql`부터 `05.sql`까지 개발용 팝업 배치를 적용합니다. 기존 볼륨에서는 스키마를 유지하고 `flyway_dev_seed_history`에 아직 기록되지 않은 배치만 적용합니다. 수동으로 넣어둔 배치가 있으면 기존 팝업과 슬롯을 재사용합니다.
+
+스키마 마이그레이션 이력은 `flyway_schema_history`에, 개발용 시드 이력은 `flyway_dev_seed_history`에 저장합니다. Spring Boot의 기본 Flyway 위치에는 서비스 스키마만 포함됩니다. 기존 로컬 MySQL 컨테이너를 재시작하지 않고 시드만 적용하려면 `docker compose run --rm --no-deps flyway-dev`를 실행합니다.
+
+Flyway는 각 배치와 `apply.sql`을 합친 SQL의 체크섬을 저장합니다. 시드 변경이 필요하면 이미 적용한 배치나 공통 SQL을 수정하는 대신 새 버전의 마이그레이션을 추가합니다.
+
+빈 목록도 검증하는 통합 테스트는 시드가 들어간 개발 DB와 분리해 실행합니다. CI는 `mysql`과 `redis` 서비스만 시작하며, 로컬에서 통합 테스트를 실행할 때는 `DB_URL`로 별도의 빈 테스트 DB를 지정합니다.
 
 ## 기술 구성
 
