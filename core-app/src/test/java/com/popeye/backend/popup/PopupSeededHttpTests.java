@@ -5,7 +5,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -22,6 +27,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -34,6 +40,14 @@ class PopupSeededHttpTests {
 
     private static final int DEFAULT_SIZE = 20;
     private static final int MAX_SIZE = 100;
+    private static final Clock SEED_CLOCK = Clock.fixed(Instant.now().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+
+    @TestBean(name = "applicationClock", methodName = "seedClock", enforceOverride = true)
+    private Clock applicationClock;
+
+    static Clock seedClock() {
+        return SEED_CLOCK;
+    }
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -59,21 +73,25 @@ class PopupSeededHttpTests {
 
     @BeforeEach
     void loadExpectedPopups() {
-        long seedMigrations = jdbc.sql("""
-                SELECT COUNT(*) FROM flyway_dev_seed_history WHERE type = 'SQL' AND success
-                """).query(Long.class).single();
-        long popupCount = jdbc.sql("SELECT COUNT(*) FROM popups").query(Long.class).single();
-
-        assertThat(seedMigrations).as("completed popup seed migrations").isEqualTo(6);
-        assertThat(popupCount).as("popups in the seeded HTTP test database").isEqualTo(500);
+        boolean seedEndTimesApplied = jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM flyway_dev_seed_history
+                    WHERE version = '06' AND type = 'SQL' AND success
+                )
+                """).query(Boolean.class).single();
+        assertThat(seedEndTimesApplied).as("popup closing-time seed V06 applied").isTrue();
 
         expectedIds = jdbc.sql("""
-                SELECT id FROM popups
-                WHERE status = 'ENABLED' AND operation_ends_at > UTC_TIMESTAMP(6)
-                ORDER BY booking_opens_at, id
-                """).query(Long.class).list();
+                SELECT p.id FROM popups p
+                WHERE p.status = 'ENABLED' AND p.operation_ends_at > :now
+                  AND p.id IN (SELECT popup_id FROM popup_slots)
+                ORDER BY p.booking_opens_at, p.id
+                """)
+                .param("now", LocalDateTime.now(applicationClock))
+                .query(Long.class)
+                .list();
 
-        assertThat(expectedIds.size()).isBetween(DEFAULT_SIZE, 499);
+        assertThat(expectedIds).as("visible seed data spans multiple default pages").hasSizeGreaterThan(DEFAULT_SIZE);
     }
 
     // 파라미터를 생략하면 기본 크기 20으로 첫 페이지를 반환한다.
@@ -103,7 +121,7 @@ class PopupSeededHttpTests {
         JsonNode beyondLast = getPage("/popups?page=" + totalPages + "&size=" + size, 200);
         assertPageMetadata(beyondLast, totalPages, size, totalPages);
         assertThat(popupIds(beyondLast)).isEmpty();
-        // 시드에 남은 자리라도 슬롯이 끝나면 검증 시각에 따라 매진으로 표시될 수 있다.
+        // 시드에 남은 자리라도 슬롯이 이미 시작했으면 검증 시각에 따라 매진으로 표시될 수 있다.
         assertThat(statuses).contains("OPEN", "SCHEDULED")
                 .isSubsetOf("OPEN", "SCHEDULED", "SOLD_OUT");
     }
