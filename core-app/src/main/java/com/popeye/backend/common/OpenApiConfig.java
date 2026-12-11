@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Configuration;
 class OpenApiConfig {
     @Bean
     OpenAPI authOpenApi() {
-        return new OpenAPI().info(new Info().title("POP-EYE 회원 인증 API").version("1.0")
-                .description("API-01 회원가입과 API-02 로그인. 두 API는 로그인 인증 없이 요청할 수 있습니다."));
+        return new OpenAPI().info(new Info().title("POP-EYE API").version("1.0")
+                .description("POP-EYE 서비스의 API 문서입니다. 각 API의 요청 형식과 응답, 오류 코드를 안내합니다."));
     }
 }
