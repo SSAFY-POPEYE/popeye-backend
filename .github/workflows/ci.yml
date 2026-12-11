@@ -25,6 +25,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: 테스트 전용 JWT 키와 설정 준비
+        run: bash scripts/ci/prepare_auth_test_env.sh
+
       - name: 테스트용 MySQL과 Redis 시작
         run: docker compose up -d --wait --wait-timeout 120 mysql redis
 
@@ -49,6 +52,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: 테스트 전용 JWT 키와 설정 준비
+        run: bash scripts/ci/prepare_auth_test_env.sh
 
       - name: 별도 MySQL에 스키마와 시드 적용
         run: |

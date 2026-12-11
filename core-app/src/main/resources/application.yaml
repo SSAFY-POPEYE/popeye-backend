@@ -13,6 +13,12 @@ spring:
       port: "${REDIS_PORT:6379}"
 
 popeye:
+  auth:
+    private-key-path: "${JWT_PRIVATE_KEY_PATH:}"
+    public-key-path: "${JWT_PUBLIC_KEY_PATH:}"
+    # Required deployment inputs: production lifetime and capacity remain undecided.
+    access-token-ttl: "${JWT_ACCESS_TOKEN_TTL:}"
+    max-concurrent-logins: "${AUTH_MAX_CONCURRENT_LOGINS:}"
   popups:
     pagination:
       default-page: "${POPUP_PAGINATION_DEFAULT_PAGE:0}"
