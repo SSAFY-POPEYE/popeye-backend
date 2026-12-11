@@ -6,7 +6,6 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class SignupService {
@@ -20,12 +19,12 @@ class SignupService {
         this.jdbc = jdbc;
     }
 
-    @Transactional
     public long signup(SignupRequest request) {
         var birthDate = validation.validate(request);
         String encodedPassword = passwordHash.encode(request.password());
         var keys = new GeneratedKeyHolder();
         try {
+            // One INSERT is atomic in autocommit mode. Hashing needs no database connection.
             // The case-insensitive email UNIQUE constraint also protects concurrent requests.
             jdbc.sql("""
                     INSERT INTO users (email, password_hash, name, birth_date, gender, phone)
