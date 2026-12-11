@@ -83,6 +83,16 @@ API-03은 `visibility = 'ENABLED'`이고 `operation_ends_at`이 조회 시각보
 
 `page`와 `size`는 요청값이고, `totalPages`는 조회 대상의 실제 페이지 수입니다. 조회 대상이 하나도 없으면 `totalPages`는 `0`입니다. 프론트는 `page + 1 < totalPages`일 때만 다음 페이지를 요청할 수 있습니다.
 
+## Swagger API 문서
+
+핵심 앱을 실행한 뒤 [Swagger UI](http://localhost:8080/swagger-ui.html)의 `auth` 그룹에서 API-01 회원가입과 API-02 로그인의 요청 필드·예시·상태별 응답을 확인하고 `Try it out`으로 호출할 수 있습니다. [auth OpenAPI JSON](http://localhost:8080/v3/api-docs/auth)도 제공합니다.
+
+두 API는 인증 헤더 없이 호출합니다. 회원가입은 실제 계정을 생성하므로 같은 이메일로 다시 호출하면 409를 반환합니다. 비밀번호는 요청 전용 필드로 표시하며, 로그인 503은 빈 본문과 `Retry-After` 생략을 문서화합니다. 현재 Swagger 문서화 대상은 `/auth/signup`, `/auth/login`입니다.
+
+문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. 추후 `popup` 등 도메인별 그룹 빈을 추가하면 Swagger UI의 문서 선택 목록에 자동으로 표시됩니다. 현재는 `auth` 그룹만 등록하며, 전체 API가 노출되는 기본 `/v3/api-docs` 문서는 비활성화합니다. 전역 `paths-to-match` 제한은 사용하지 않아 새 그룹의 경로를 막지 않습니다.
+
+Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.
+
 ## 기술 구성
 
 회원가입 요청·응답과 검증 정책은 [API-01 회원가입](docs/api-01-signup.md), 로그인과 필수 실행 설정은 [API-02 로그인](docs/api-02-login.md)을 참고합니다. 핵심 앱 시작 전 외부 JWT 개인키·공개키 경로와 유효기간·동시 로그인 처리 한도를 설정해야 합니다. 운영 유효기간과 운영 한도에는 기본값이 없습니다.

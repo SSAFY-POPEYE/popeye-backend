@@ -1,6 +1,7 @@
 description = 'popeye-core-app'
 
 dependencies {
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
     // JWT signing/verification only; HTTP security filters are a separate requirement.
     implementation 'org.springframework.security:spring-security-oauth2-jose'
     // Spring Web

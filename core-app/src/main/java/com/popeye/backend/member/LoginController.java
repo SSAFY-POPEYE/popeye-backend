@@ -17,8 +17,16 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.exc.MismatchedInputException;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 @RestController
+@Tag(name = "회원 인증", description = "인증 없이 호출하는 회원가입·로그인 API")
 class LoginController {
     private final LoginService service;
     private final Semaphore slots;
@@ -33,6 +41,24 @@ class LoginController {
     }
 
     @PostMapping("/auth/login")
+    @Operation(operationId = "login", summary = "API-02 로그인",
+            description = "이메일과 기존 PBKDF2 비밀번호를 확인하고 RS256 JWT를 발급합니다. "
+                    + "성공한 반복 요청은 매번 새 토큰을 받습니다. "
+                    + "인스턴스별 처리 한도를 넘으면 대기 없이 503을 반환합니다. "
+                    + "실제 JWT 유효기간과 운영 처리 한도는 미정이며 외부 설정으로 공급합니다.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "로그인 성공",
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = LoginService.LoginResponse.class),
+                        examples = @ExampleObject(value = "{\"accessToken\":\"<RS256 JWT>\",\"member\":{\"memberId\":1,\"name\":\"가입회원\"}}"))),
+        @ApiResponse(responseCode = "400", description = "필수값·형식·JSON 타입 오류. 식별 가능한 필드를 fieldErrors에 반환",
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
+                        examples = @ExampleObject(value = "{\"code\":\"VALIDATION_FAILED\",\"message\":\"로그인 입력값을 확인해 주세요.\",\"fieldErrors\":[{\"field\":\"password\",\"reason\":\"비밀번호를 입력해 주세요.\"}]}"))),
+        @ApiResponse(responseCode = "401", description = "미등록 이메일·비밀번호 불일치를 구분하지 않는 인증 실패",
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
+                        examples = @ExampleObject(value = "{\"code\":\"LOGIN_FAILED\",\"message\":\"이메일 또는 비밀번호가 맞지 않아요\",\"fieldErrors\":[]}"))),
+        @ApiResponse(responseCode = "503", description = "동시 로그인 처리 한도 초과. 빈 본문, Retry-After 생략. 기존 공통 규칙으로 재시도",
+                content = @Content)
+    })
     ResponseEntity<LoginService.LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         if (!slots.tryAcquire()) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         try {
@@ -73,5 +99,6 @@ class LoginController {
     }
 
     record FieldError(String field, String reason) {}
+    @Schema(name = "LoginErrorResponse", description = "로그인 오류. 인증 실패의 fieldErrors는 빈 배열입니다.")
     record ErrorResponse(String code, String message, List<FieldError> fieldErrors) {}
 }
