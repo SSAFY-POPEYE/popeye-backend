@@ -1,6 +1,10 @@
-package com.popeye.backend.popup;
+package com.popeye.backend.popup.controller;
 
 import java.util.List;
+
+import com.popeye.backend.popup.dto.PopupValidationError;
+import com.popeye.backend.popup.dto.PopupValidationError.FieldError;
+import com.popeye.backend.popup.service.PopupListService;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -11,12 +15,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestController
-class PopupListController {
+public class PopupListController {
 
-    private final PopupListQuery popupList;
+    private final PopupListService popupList;
     private final int maxSize;
 
-    PopupListController(PopupListQuery popupList,
+    PopupListController(PopupListService popupList,
                         @Value("${popeye.popups.pagination.default-size}") int defaultSize,
                         @Value("${popeye.popups.pagination.max-size}") int maxSize) {
         if (defaultSize < 1 || defaultSize > maxSize) {
@@ -43,16 +47,12 @@ class PopupListController {
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    ResponseEntity<ValidationError> handleInvalidParameter(MethodArgumentTypeMismatchException exception) {
+    ResponseEntity<PopupValidationError> handleInvalidParameter(MethodArgumentTypeMismatchException exception) {
         return invalidPagination(exception.getName(), "정수를 입력해 주세요.");
     }
 
-    private ResponseEntity<ValidationError> invalidPagination(String field, String reason) {
-        return ResponseEntity.badRequest().body(new ValidationError(
+    private ResponseEntity<PopupValidationError> invalidPagination(String field, String reason) {
+        return ResponseEntity.badRequest().body(new PopupValidationError(
                 "VALIDATION_FAILED", "페이지 조회 조건을 확인해 주세요.", List.of(new FieldError(field, reason))));
     }
-
-    record ValidationError(String code, String message, List<FieldError> fieldErrors) {}
-
-    record FieldError(String field, String reason) {}
 }

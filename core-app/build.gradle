@@ -17,3 +17,21 @@ dependencies {
     runtimeOnly 'com.mysql:mysql-connector-j'
     runtimeOnly 'org.flywaydb:flyway-mysql'
 }
+
+tasks.named('test', Test) {
+    useJUnitPlatform {
+        excludeTags 'seeded-http'
+    }
+}
+
+tasks.register('seededHttpTest', Test) {
+    group = 'verification'
+    description = 'Runs real HTTP integration tests against a seeded local MySQL database.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    // The external database can change between test runs.
+    outputs.upToDateWhen { false }
+    useJUnitPlatform {
+        includeTags 'seeded-http'
+    }
+}
