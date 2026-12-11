@@ -30,9 +30,23 @@ curl http://localhost:8080/actuator/health
 
 MySQL은 `mysql-data` 볼륨을 사용합니다. `docker compose up -d`로 시작하면 Flyway가 스키마를 적용한 뒤 개발 시드 V07~V11이 100개씩 최대 500개 팝업을 생성합니다. 서울 기준으로 월~목은 19시, 금·토는 20시, 일요일은 18시에 종료합니다. 금·토의 야간 책방·소리 전시·음반 청음회는 다음 날 00시에 종료합니다.
 
-스키마 이력은 `flyway_schema_history`, 현재 시드 이력은 `flyway_dev_seed_end_time_history`에 저장합니다. 기존 시드 01~06의 SQL과 `flyway_dev_seed_history`는 보존합니다. 새 시드는 이미 있는 팝업과 슬롯을 그대로 사용하고 누락된 팝업과 해당 슬롯을 생성합니다. 기존 MySQL을 재시작하지 않고 스키마와 시드를 적용하려면 `docker compose run --rm --no-deps flyway-dev`를 실행합니다.
+이미 실행 중인 개발 MySQL에 스키마와 현재 시드를 적용하거나 다시 실행할 때는 아래 명령을 사용합니다. 기존 팝업과 슬롯은 유지하고 누락된 시드 팝업과 그 슬롯을 생성합니다.
 
-현재 시드의 체크섬은 각 지역 배치와 `apply-with-end-time.sql`을 결합한 SQL을 기준으로 계산합니다. 적용한 파일의 변경이 필요하면 새 버전의 마이그레이션을 추가합니다.
+```bash
+docker compose run --rm --no-deps flyway-dev
+```
+
+`scripts/seed-popups/migrate.sh`는 지역 배치 `01.sql`~`05.sql`를 각각 `apply-with-end-time.sql`과 결합해 V07~V11을 실행합니다. 이 결합 SQL의 체크섬을 `flyway_dev_seed_end_time_history`에 저장합니다. 01~05 파일의 첫 줄은 기존 체크섬을 유지하기 위해 보존한 과거 실행 안내입니다. 현재 실행은 위 Compose 명령을 사용합니다.
+
+`scripts/seed-popups/legacy/`의 `apply.sql`과 `V06__set_seeded_popup_end_times.sql`은 과거 시드 SQL입니다. 기존 `flyway_dev_seed_history`와 함께 보존하며, `operation_end_date`가 없어진 V5 이후 스키마에서는 실행하지 않습니다.
+
+API-03 화면 확인용 수동 시드는 현재 스키마를 적용한 별도 테스트 DB에서 실행합니다. 아래의 `popeye-api03-scratch`는 해당 DB를 실행한 Compose 프로젝트 이름입니다.
+
+```bash
+docker compose -p popeye-api03-scratch exec -T mysql \
+  sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u "$MYSQL_USER" "$MYSQL_DATABASE"' \
+  < scripts/seed-api-03.sql
+```
 
 빈 목록을 검증하는 기본 Gradle 테스트는 별도의 빈 MySQL에서 실행합니다. 로컬에서는 `DB_URL`로 테스트 DB를 지정합니다.
 
