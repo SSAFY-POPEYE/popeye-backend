@@ -40,7 +40,7 @@ public class PopupRepository {
         // SQL TIMESTAMP columns use epoch seconds; the popup end column is a UTC DATETIME.
         BigDecimal nowEpoch = BigDecimal.valueOf(now.getEpochSecond()).add(BigDecimal.valueOf(now.getNano(), 9));
         return jdbc.sql("""
-                SELECT p.id, p.name, p.location, p.operation_start_date, p.operation_end_date,
+                SELECT p.id, p.name, p.location, p.operation_start_date, p.operation_ends_at,
                        UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch,
                        CASE
                            WHEN UNIX_TIMESTAMP(p.booking_opens_at) > :nowEpoch THEN 'SCHEDULED'
@@ -66,14 +66,14 @@ public class PopupRepository {
                         row.getString("name"),
                         row.getString("location"),
                         row.getObject("operation_start_date", LocalDate.class),
-                        row.getObject("operation_end_date", LocalDate.class),
+                        row.getObject("operation_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         row.getString("booking_status"),
                         Instant.EPOCH.plus(row.getBigDecimal("opens_at_epoch").movePointRight(6).longValueExact(),
                                 ChronoUnit.MICROS)))
                 .list();
     }
 
-    public record PopupRow(long popupId, String name, String place, LocalDate startDate, LocalDate endDate,
+    public record PopupRow(long popupId, String name, String place, LocalDate startDate, Instant endsAt,
                            String status, Instant openAt) {
     }
 }

@@ -28,17 +28,17 @@ curl http://localhost:8080/actuator/health
 
 ### 로컬 개발 DB와 시드
 
-MySQL은 `mysql-data` 볼륨을 사용합니다. `docker compose up -d`로 처음 시작하면 Flyway가 스키마를 만들고 `scripts/seed-popups/01.sql`부터 `05.sql`까지 개발용 팝업 배치를 적용합니다. 개발 시드 V06은 이 팝업 500개의 종료 시각을 서울 기준으로 설정합니다. 월~목은 19시, 금·토는 20시, 일요일은 18시에 종료하고, 금·토 야간 책방·소리 전시·음반 청음회는 다음 날 0시에 종료합니다. 마지막 슬롯이 더 늦으면 그 슬롯의 종료 시각을 사용합니다. 기존 볼륨에서는 스키마를 유지하고 `flyway_dev_seed_history`에 아직 기록되지 않은 시드 버전만 적용합니다. 수동으로 넣어둔 배치가 있으면 기존 팝업과 슬롯을 재사용합니다.
+MySQL은 `mysql-data` 볼륨을 사용합니다. `docker compose up -d`로 시작하면 Flyway가 스키마를 적용한 뒤 개발 시드 V07~V11이 100개씩 최대 500개 팝업을 생성합니다. 서울 기준으로 월~목은 19시, 금·토는 20시, 일요일은 18시에 종료합니다. 금·토의 야간 책방·소리 전시·음반 청음회는 다음 날 00시에 종료합니다.
 
-스키마 마이그레이션 이력은 `flyway_schema_history`에, 개발용 시드 이력은 `flyway_dev_seed_history`에 저장합니다. Spring Boot의 기본 Flyway 위치에는 서비스 스키마만 포함됩니다. 기존 로컬 MySQL 컨테이너를 재시작하지 않고 시드만 적용하려면 `docker compose run --rm --no-deps flyway-dev`를 실행합니다.
+스키마 이력은 `flyway_schema_history`, 현재 시드 이력은 `flyway_dev_seed_end_time_history`에 저장합니다. 기존 시드 01~06의 SQL과 `flyway_dev_seed_history`는 보존합니다. 새 시드는 이미 있는 팝업과 슬롯을 그대로 사용하고 누락된 팝업과 해당 슬롯을 생성합니다. 기존 MySQL을 재시작하지 않고 스키마와 시드를 적용하려면 `docker compose run --rm --no-deps flyway-dev`를 실행합니다.
 
-Flyway는 각 배치와 `apply.sql`을 합친 SQL의 체크섬을 저장합니다. 시드 변경이 필요하면 이미 적용한 배치나 공통 SQL을 수정하는 대신 새 버전의 마이그레이션을 추가합니다.
+현재 시드의 체크섬은 각 지역 배치와 `apply-with-end-time.sql`을 결합한 SQL을 기준으로 계산합니다. 적용한 파일의 변경이 필요하면 새 버전의 마이그레이션을 추가합니다.
 
 빈 목록을 검증하는 기본 Gradle 테스트는 별도의 빈 MySQL에서 실행합니다. 로컬에서는 `DB_URL`로 테스트 DB를 지정합니다.
 
 ### IntelliJ에서 API-03 HTTP 테스트 실행
 
-팝업 시드 V06까지 적용한 로컬 테스트 DB를 준비합니다. IntelliJ의 **Gradle 실행 구성**에서 Tasks에 `:core-app:seededHttpTest`를 넣고, 환경 변수 `SEEDED_HTTP_DB_URL`에 해당 DB의 JDBC URL을 지정합니다. 같은 환경 변수를 설정했다면 IDE의 JUnit 러너에서 `PopupSeededHttpTests` 클래스나 개별 메서드를 실행해도 됩니다.
+팝업 시드 V07~V11을 적용한 로컬 테스트 DB를 준비합니다. IntelliJ의 **Gradle 실행 구성**에서 Tasks에 `:core-app:seededHttpTest`를 넣고, 환경 변수 `SEEDED_HTTP_DB_URL`에 해당 DB의 JDBC URL을 지정합니다. 같은 환경 변수를 설정했다면 IDE의 JUnit 러너에서 `PopupSeededHttpTests` 클래스나 개별 메서드를 실행해도 됩니다.
 
 ```bash
 SEEDED_HTTP_DB_URL=jdbc:mysql://127.0.0.1:3306/popeye ./gradlew :core-app:seededHttpTest
@@ -48,7 +48,7 @@ SEEDED_HTTP_DB_URL=jdbc:mysql://127.0.0.1:3306/popeye ./gradlew :core-app:seeded
 
 ### 팝업 운영 상태와 종료 시각
 
-스키마 V3에서 `popups.status`는 운영자가 관리하는 공개 상태(`ENABLED` 또는 `DISABLED`)입니다. `operation_ends_at`은 UTC로 저장하는 정확한 운영 종료 시각입니다. 기존 날짜만 있는 팝업에는 종료일 다음 날 서울 기준 00:00을 적용합니다. 운영 일정을 변경할 때는 `operation_end_date`와 `operation_ends_at`을 함께 갱신합니다.
+`popups.status`는 운영자가 관리하는 공개 상태(`ENABLED` 또는 `DISABLED`)입니다. `operation_ends_at`은 UTC로 저장하는 운영 종료 시각이며, 팝업을 등록할 때 명시합니다. V4에서 종료일 단독 인덱스를 제거하고, V5에서 `operation_end_date`를 제거했습니다. API 응답의 `endDate`는 종료 시각을 서울 기준 마지막 운영일로 변환한 값입니다. 다음 날 00:00에 종료하는 팝업은 전날을 마지막 운영일로 반환합니다.
 
 API-03은 `status = 'ENABLED'`이고 `operation_ends_at`이 조회 시각보다 늦으며 회차가 하나 이상 등록된 팝업만 목록과 `totalPages`에 포함합니다. 두 조건에 대응하는 복합 인덱스는 `(status, operation_ends_at)`입니다. 응답의 `status`는 계속 예약 상태(`SCHEDULED`, `OPEN`, `SOLD_OUT`)를 의미합니다. 예약 오픈 후에는 시작 시각이 조회 시각보다 늦은 슬롯에 잔여석이 있을 때만 `OPEN`으로 표시합니다. 팝업 노출과 예약 상태는 요청마다 공용 UTC Clock에서 읽은 같은 시각을 기준으로 계산합니다.
 

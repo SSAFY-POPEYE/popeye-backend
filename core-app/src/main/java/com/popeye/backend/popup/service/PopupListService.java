@@ -37,7 +37,8 @@ public class PopupListService {
         long offset = (long) page * size;
         List<PopupSummaryResponse> content = popupRepository.findVisible(now, size, offset).stream()
                 .map(row -> new PopupSummaryResponse(row.popupId(), row.name(), row.place(), row.startDate(),
-                        row.endDate(), row.status(), row.openAt().atZone(SEOUL).toOffsetDateTime()))
+                        row.endsAt().minus(1, ChronoUnit.MICROS).atZone(SEOUL).toLocalDate(),
+                        row.status(), row.openAt().atZone(SEOUL).toOffsetDateTime()))
                 .toList();
         return new PopupPageResponse(content, page, size, totalPages);
     }

@@ -1,4 +1,4 @@
--- Local API-03 fixtures. Run after Flyway V1, in a scratch database.
+-- Local API-03 fixtures. Run after Flyway V5, in a scratch database.
 -- Re-running keeps the original dates of existing fixtures and adds no duplicates.
 SET @seed_previous_time_zone = @@session.time_zone;
 SET SESSION time_zone = '+00:00';
@@ -38,10 +38,12 @@ SELECT id INTO @seed_owner FROM users WHERE email = 'api03-seed-owner@example.te
 
 -- Groups of three share an opening time, including across page boundaries 20/21 and 40/41.
 INSERT INTO popups (owner_id, name, location, description, operation_start_date,
-                    operation_end_date, booking_opens_at, max_companions)
+                    operation_ends_at, booking_opens_at, max_companions)
 SELECT @seed_owner, fixture.popup_name, '서울 성동구', 'API-03 로컬 테스트 데이터',
        IF(fixture.fixture_status = 'ENDED', @seed_today - INTERVAL 10 DAY, @seed_today + INTERVAL 7 DAY),
-       IF(fixture.fixture_status = 'ENDED', @seed_today - INTERVAL 2 DAY, @seed_today + INTERVAL 14 DAY),
+       TIMESTAMP(
+           IF(fixture.fixture_status = 'ENDED', @seed_today - INTERVAL 1 DAY, @seed_today + INTERVAL 15 DAY)
+       ) - INTERVAL 9 HOUR,
        TIMESTAMP(DATE_ADD(@seed_today, INTERVAL fixture.opening_day DAY), '01:00:00'), 2
 FROM api03_seed_popups fixture
 WHERE NOT EXISTS (

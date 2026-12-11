@@ -66,7 +66,7 @@ class PopupSeededHttpTests {
     static void seededDatabase(DynamicPropertyRegistry properties) {
         String url = System.getenv("SEEDED_HTTP_DB_URL");
         if (url == null || url.isBlank()) {
-            throw new IllegalStateException("Set SEEDED_HTTP_DB_URL to a local MySQL database with popup seed migrations through V06.");
+            throw new IllegalStateException("Set SEEDED_HTTP_DB_URL to a local MySQL database with the current popup seed migrations.");
         }
         properties.add("spring.datasource.url", () -> url);
     }
@@ -75,11 +75,11 @@ class PopupSeededHttpTests {
     void loadExpectedPopups() {
         boolean seedEndTimesApplied = jdbc.sql("""
                 SELECT EXISTS (
-                    SELECT 1 FROM flyway_dev_seed_history
-                    WHERE version = '06' AND type = 'SQL' AND success
+                    SELECT 1 FROM flyway_dev_seed_end_time_history
+                    WHERE version = '11' AND type = 'SQL' AND success
                 )
                 """).query(Boolean.class).single();
-        assertThat(seedEndTimesApplied).as("popup closing-time seed V06 applied").isTrue();
+        assertThat(seedEndTimesApplied).as("popup seed batches completed").isTrue();
 
         expectedIds = jdbc.sql("""
                 SELECT p.id FROM popups p

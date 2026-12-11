@@ -18,12 +18,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -293,19 +295,49 @@ class PopupListApiTests {
                 .andExpect(jsonPath("$.totalPages").value(2));
     }
 
-    // 종료일만 저장한 팝업은 서울 기준 다음 날 자정부터 제외한다.
+    // 종료 시각을 서울로 바꾸고, 정확히 자정에 끝나면 이전 날짜를 마지막 운영일로 반환한다.
+    @ParameterizedTest
+    @CsvSource({"2030-06-03T14:59:59Z,2030-06-03", "2030-06-03T15:00:00Z,2030-06-03",
+            "2030-06-03T15:00:01Z,2030-06-04"})
+    void derivesTheLastOperatingDateFromTheExclusiveClosingTime(String endsAt, String expectedEndDate)
+            throws Exception {
+        insertOwner();
+        insertPopup(149, "종료일 파생 팝업", LocalDate.of(2030, 6, 2), NOW.minus(1, ChronoUnit.HOURS));
+        setVisibility(149, "ENABLED", LocalDateTime.ofInstant(Instant.parse(endsAt), ZoneOffset.UTC));
+        insertSlot(149, NOW.plus(1, ChronoUnit.HOURS), 2, 1);
+
+        mvc.perform(get("/popups"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].endDate").value(expectedEndDate));
+    }
+
+    // 서울 기준 다음 날 자정에 종료되는 팝업은 그 시각부터 제외한다.
     @Test
-    void defaultsDateOnlyPopupsToMidnightAfterTheirLastOperatingDay() {
+    void excludesPopupsAtMidnightAfterTheirLastOperatingDay() {
         LocalDate endDate = LocalDate.of(2030, 6, 1);
         LocalDateTime midnightInUtc = endDate.plusDays(1).atStartOfDay(SEOUL)
                 .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
         insertOwner();
-        insertPopup(150, "종료일만 있는 팝업", endDate, midnightInUtc.minusDays(1).toInstant(ZoneOffset.UTC));
+        insertPopup(150, "자정에 종료되는 팝업", endDate, midnightInUtc.minusDays(1).toInstant(ZoneOffset.UTC));
 
         insertSlot(150, midnightInUtc.minusHours(2).toInstant(ZoneOffset.UTC), 2, 1);
 
         assertThat(popupRepository.countVisible(midnightInUtc.toInstant(ZoneOffset.UTC).minus(1, ChronoUnit.MICROS))).isEqualTo(1);
         assertThat(popupRepository.countVisible(midnightInUtc.toInstant(ZoneOffset.UTC))).isZero();
+    }
+
+    // 종료 시각은 서울 기준 운영 시작일 자정보다 늦어야 한다.
+    @Test
+    void rejectsAClosingTimeAtTheStartOfTheOperationWindow() {
+        LocalDate endDate = NOW.atZone(SEOUL).toLocalDate().plusDays(1);
+        LocalDateTime startUtc = endDate.minusDays(1).atStartOfDay(SEOUL)
+                .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+        insertOwner();
+        insertPopup(151, "운영 기간 검증 팝업", endDate, NOW.minus(1, ChronoUnit.HOURS));
+
+        assertThatThrownBy(() -> setVisibility(151, "ENABLED", startUtc))
+                .isInstanceOf(DataAccessException.class)
+                .hasStackTraceContaining("ck_popups_operation_window");
     }
 
     // 팝업이 없는 DB에서는 기본 페이지 정보와 빈 배열을 반환한다.
@@ -338,11 +370,13 @@ class PopupListApiTests {
     }
 
     private void insertPopup(long id, String name, LocalDate endDate, Instant opensAt) {
+        LocalDateTime endsAt = endDate.plusDays(1).atStartOfDay(SEOUL)
+                .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
         jdbc.sql("""
                 INSERT INTO popups (id, owner_id, name, location, description,
-                                    operation_start_date, operation_end_date, booking_opens_at, max_companions)
+                                    operation_start_date, operation_ends_at, booking_opens_at, max_companions)
                 VALUES (?, ?, ?, '서울', '팝업 소개', ?, ?, FROM_UNIXTIME(?), 2)
-                """).params(id, OWNER_ID, name, endDate.minusDays(1), endDate, opensAt.getEpochSecond()).update();
+                """).params(id, OWNER_ID, name, endDate.minusDays(1), endsAt, opensAt.getEpochSecond()).update();
     }
 
     private void setVisibility(long popupId, String status, LocalDateTime endsAt) {
