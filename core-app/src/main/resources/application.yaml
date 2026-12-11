@@ -13,9 +13,8 @@ spring:
       port: "${REDIS_PORT:6379}"
 
 springdoc:
-  paths-to-match:
-    - /auth/signup
-    - /auth/login
+  # Each GroupedOpenApi owns its paths; keep ungrouped API discovery disabled.
+  enable-default-api-docs: false
   swagger-ui:
     disable-swagger-default-url: true
 
