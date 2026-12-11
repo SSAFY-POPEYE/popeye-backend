@@ -2,6 +2,7 @@ name: 백엔드 CI
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches:
       - main
@@ -50,7 +51,7 @@ jobs:
           java-version: '21'
 
       - name: 백엔드 실행 파일 빌드
-        run: ./gradlew bootJar
+        run: ./gradlew :core-app:bootJar
 
       - name: 별도 MySQL에 스키마와 시드 적용
         run: |
@@ -58,7 +59,7 @@ jobs:
           docker compose wait flyway-dev
 
       - name: 시드 재실행과 GET /popups 검증
-        run: python3 scripts/ci/check_seeded_popups.py build/libs/*-SNAPSHOT.jar
+        run: python3 scripts/ci/check_seeded_popups.py core-app/build/libs/*-SNAPSHOT.jar
 
       - name: 실패 시 Compose 로그 표시
         if: failure()
