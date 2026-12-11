@@ -82,6 +82,7 @@ class PopupListApiTests {
                 .andExpect(jsonPath("$.content[0].endDate").value(today.toString()))
                 .andExpect(jsonPath("$.content[0].openAt").value(expectedOpenAt))
                 .andExpect(jsonPath("$.content[0].status").value("OPEN"))
+                .andExpect(jsonPath("$.content[0].visibility").doesNotExist())
                 .andExpect(jsonPath("$.content[1].popupId").value(102))
                 .andExpect(jsonPath("$.content[1].status").value("SOLD_OUT"))
                 .andExpect(jsonPath("$.page").value(0))
@@ -340,6 +341,21 @@ class PopupListApiTests {
                 .hasStackTraceContaining("ck_popups_operation_window");
     }
 
+    // 공개 상태의 기본값은 ENABLED이고 예약 상태 값은 공개 상태로 저장할 수 없다.
+    @Test
+    void defaultsVisibilityToEnabledAndRejectsBookingStatuses() {
+        LocalDate endDate = NOW.atZone(SEOUL).toLocalDate().plusDays(1);
+        insertOwner();
+        insertPopup(152, "기본 공개 상태 팝업", endDate, NOW.minus(1, ChronoUnit.HOURS));
+
+        assertThat(jdbc.sql("SELECT visibility FROM popups WHERE id = ?")
+                .param(152).query(String.class).single()).isEqualTo("ENABLED");
+        assertThatThrownBy(() -> jdbc.sql("UPDATE popups SET visibility = 'OPEN' WHERE id = ?")
+                .param(152).update())
+                .isInstanceOf(DataAccessException.class)
+                .hasStackTraceContaining("ck_popups_visibility");
+    }
+
     // 팝업이 없는 DB에서는 기본 페이지 정보와 빈 배열을 반환한다.
     @Test
     void returnsAnEmptyArrayAndDefaultPaginationWhenNoPopupsExist() throws Exception {
@@ -379,9 +395,9 @@ class PopupListApiTests {
                 """).params(id, OWNER_ID, name, endDate.minusDays(1), endsAt, opensAt.getEpochSecond()).update();
     }
 
-    private void setVisibility(long popupId, String status, LocalDateTime endsAt) {
-        jdbc.sql("UPDATE popups SET status = ?, operation_ends_at = ? WHERE id = ?")
-                .params(status, endsAt, popupId)
+    private void setVisibility(long popupId, String visibility, LocalDateTime endsAt) {
+        jdbc.sql("UPDATE popups SET visibility = ?, operation_ends_at = ? WHERE id = ?")
+                .params(visibility, endsAt, popupId)
                 .update();
     }
 

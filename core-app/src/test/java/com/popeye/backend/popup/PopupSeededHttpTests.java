@@ -83,7 +83,7 @@ class PopupSeededHttpTests {
 
         expectedIds = jdbc.sql("""
                 SELECT p.id FROM popups p
-                WHERE p.status = 'ENABLED' AND p.operation_ends_at > :now
+                WHERE p.visibility = 'ENABLED' AND p.operation_ends_at > :now
                   AND p.id IN (SELECT popup_id FROM popup_slots)
                 ORDER BY p.booking_opens_at, p.id
                 """)

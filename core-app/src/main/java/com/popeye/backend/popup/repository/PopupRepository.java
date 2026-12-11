@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 public class PopupRepository {
 
     private static final String VISIBLE_POPUP = """
-            p.status = 'ENABLED' AND p.operation_ends_at > :now
+            p.visibility = 'ENABLED' AND p.operation_ends_at > :now
             AND EXISTS (SELECT 1 FROM popup_slots s WHERE s.popup_id = p.id)
             """;
 

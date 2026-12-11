@@ -48,9 +48,9 @@ SEEDED_HTTP_DB_URL=jdbc:mysql://127.0.0.1:3306/popeye ./gradlew :core-app:seeded
 
 ### 팝업 운영 상태와 종료 시각
 
-`popups.status`는 운영자가 관리하는 공개 상태(`ENABLED` 또는 `DISABLED`)입니다. `operation_ends_at`은 UTC로 저장하는 운영 종료 시각이며, 팝업을 등록할 때 명시합니다. V4에서 종료일 단독 인덱스를 제거하고, V5에서 `operation_end_date`를 제거했습니다. API 응답의 `endDate`는 종료 시각을 서울 기준 마지막 운영일로 변환한 값입니다. 다음 날 00:00에 종료하는 팝업은 전날을 마지막 운영일로 반환합니다.
+V6에서 DB의 공개 상태 컬럼을 `popups.visibility`로 바꿨습니다. 이 컬럼은 운영자가 관리하는 공개 상태(`ENABLED` 또는 `DISABLED`)입니다. `operation_ends_at`은 UTC로 저장하는 운영 종료 시각이며, 팝업을 등록할 때 명시합니다. V4에서 종료일 단독 인덱스를 제거하고, V5에서 `operation_end_date`를 제거했습니다. API 응답의 `endDate`는 종료 시각을 서울 기준 마지막 운영일로 변환한 값입니다. 다음 날 00:00에 종료하는 팝업은 전날을 마지막 운영일로 반환합니다.
 
-API-03은 `status = 'ENABLED'`이고 `operation_ends_at`이 조회 시각보다 늦으며 회차가 하나 이상 등록된 팝업만 목록과 `totalPages`에 포함합니다. 두 조건에 대응하는 복합 인덱스는 `(status, operation_ends_at)`입니다. 응답의 `status`는 계속 예약 상태(`SCHEDULED`, `OPEN`, `SOLD_OUT`)를 의미합니다. 예약 오픈 후에는 시작 시각이 조회 시각보다 늦은 슬롯에 잔여석이 있을 때만 `OPEN`으로 표시합니다. 팝업 노출과 예약 상태는 요청마다 공용 UTC Clock에서 읽은 같은 시각을 기준으로 계산합니다.
+API-03은 `visibility = 'ENABLED'`이고 `operation_ends_at`이 조회 시각보다 늦으며 회차가 하나 이상 등록된 팝업만 목록과 `totalPages`에 포함합니다. 두 조건에 대응하는 복합 인덱스는 `(visibility, operation_ends_at)`입니다. 응답의 `status`는 계속 예약 상태(`SCHEDULED`, `OPEN`, `SOLD_OUT`)를 의미합니다. 예약 오픈 후에는 시작 시각이 조회 시각보다 늦은 슬롯에 잔여석이 있을 때만 `OPEN`으로 표시합니다. 팝업 노출과 예약 상태는 요청마다 공용 UTC Clock에서 읽은 같은 시각을 기준으로 계산합니다.
 
 종료 시각이 지나면 조회에서 즉시 제외됩니다. 추후 배치가 종료된 `ENABLED` 행을 `DISABLED`로 바꿀 수 있습니다. 배치를 도입할 때는 운영자가 직접 숨긴 팝업과 자동으로 비활성화된 팝업을 구분하는 방법과 운영 기간 연장 시 재활성화 기준을 함께 정합니다.
 
