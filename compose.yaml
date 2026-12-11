@@ -28,7 +28,7 @@ services:
       FLYWAY_USER: popeye
       FLYWAY_PASSWORD: popeye-local
     volumes:
-      - ./src/main/resources/db/migration:/popeye/schema:ro
+      - ./core-app/src/main/resources/db/migration:/popeye/schema:ro
       - ./scripts/seed-popups:/popeye/seed:ro
     entrypoint: ["/bin/sh", "/popeye/seed/migrate.sh"]
 

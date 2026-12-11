@@ -13,7 +13,7 @@ git clone https://github.com/SSAFY-POPEYE/popeye-backend.git
 cd popeye-backend
 docker compose up -d
 docker compose wait flyway-dev
-./gradlew bootRun
+./gradlew :core-app:bootRun
 ```
 
 Windows에서는 `./gradlew` 대신 `.\gradlew.bat`를 실행합니다. IntelliJ에서는 프로젝트를 Gradle로 열고 Project SDK와 Gradle JVM을 Java 21로 설정합니다.
@@ -44,13 +44,13 @@ Flyway는 각 배치와 `apply.sql`을 합친 SQL의 체크섬을 저장합니�
 
 ## 패키지 구조
 
-기본 패키지는 `com.popeye.backend`입니다. 아래 패키지는 각 기능을 구현할 때 추가합니다.
+핵심 앱의 기본 패키지는 `com.popeye.backend`, 대기열 앱은 `com.popeye.queue`입니다. 아래 패키지는 각 기능을 구현할 때 추가합니다.
 
 | 패키지 | 담당 기능 |
 | --- | --- |
 | `member` | 회원가입, 로그인, 회원 인증 |
 | `popup` | 팝업 목록·상세, 팝업 등록과 등록자 관리 API |
-| `queue` | 번호표, 대기 상태, 입장 권한 |
+| `com.popeye.queue` (queue-app) | 번호표, 대기 상태, 입장 권한 |
 | `reservation` | 정원 확인, 예약 확정, 예약 조회 |
 | `common.error` | 공통 API 오류 응답과 예외 처리 |
 | `common.logging` | 요청 ID와 공통 로깅 설정 |
@@ -62,3 +62,25 @@ Flyway는 각 배치와 `apply.sql`을 합친 SQL의 체크섬을 저장합니�
 - PR에서 Gradle 빌드와 테스트를 실행하는 CI 구성
 - 저장 방식 확정 후 MySQL·Redis 로컬 환경과 Flyway 추가
 - Spring 이미지 첫 배포 검증 후 CD와 롤백 절차 구성
+
+## 모노레포 구성
+
+- `core-app/`: 기존 핵심 앱의 소스, 테스트, 스키마 마이그레이션 (포트 8080)
+- `queue-app/`: 독립 실행하는 대기열 앱의 기본 구성 (포트 8081, `QUEUE_SERVER_PORT`로 변경 가능)
+- 루트 Gradle Wrapper와 공통 빌드 설정, Compose, `scripts/`는 함께 사용합니다.
+
+기존 핵심 앱의 Java 코드·테스트·설정·SQL 내용은 유지하며 `core-app/src/`로 이동했습니다. 대기열 업무 기능은 이후 요구사항에서 구현합니다. 두 앱은 서로의 코드를 직접 참조하지 않습니다.
+
+```bash
+# 전체 모듈 빌드 및 테스트 (빈 테스트 DB와 Redis 필요)
+./gradlew build
+
+# 앱별 실행 (각각 별도 터미널)
+./gradlew :core-app:bootRun
+./gradlew :queue-app:bootRun
+
+# 앱별 독립 배포 파일 생성
+./gradlew :core-app:bootJar :queue-app:bootJar
+```
+
+실행 JAR는 각각 `core-app/build/libs/`, `queue-app/build/libs/`에 생성됩니다. 대기열 앱의 기본 상태 확인 주소는 `http://localhost:8081/actuator/health`입니다. 대기열 앱만 테스트할 때는 `./gradlew :queue-app:test`를 사용하며 DB 없이 실행할 수 있습니다.

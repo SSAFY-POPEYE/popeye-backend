@@ -6,7 +6,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-reports = sorted(Path("build/test-results/test").glob("TEST-*.xml"))
+reports = sorted(Path(".").glob("*-app/build/test-results/test/TEST-*.xml"))
 results = []
 for report in reports:
     for case in ET.parse(report).iter("testcase"):
