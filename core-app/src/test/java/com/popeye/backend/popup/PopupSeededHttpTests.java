@@ -1,0 +1,153 @@
+package com.popeye.backend.popup;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.StreamSupport;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Tag("seeded-http")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"server.address=127.0.0.1", "spring.flyway.enabled=false"})
+class PopupSeededHttpTests {
+
+    private static final int DEFAULT_SIZE = 20;
+    private static final int MAX_SIZE = 100;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private JsonMapper json;
+
+    @LocalServerPort
+    private int port;
+
+    private List<Long> expectedIds;
+
+    @DynamicPropertySource
+    static void seededDatabase(DynamicPropertyRegistry properties) {
+        String url = System.getenv("SEEDED_HTTP_DB_URL");
+        if (url == null || url.isBlank()) {
+            throw new IllegalStateException("Set SEEDED_HTTP_DB_URL to a local MySQL database with popup seed migrations through V06.");
+        }
+        properties.add("spring.datasource.url", () -> url);
+    }
+
+    @BeforeEach
+    void loadExpectedPopups() {
+        long seedMigrations = jdbc.sql("""
+                SELECT COUNT(*) FROM flyway_dev_seed_history WHERE type = 'SQL' AND success
+                """).query(Long.class).single();
+        long popupCount = jdbc.sql("SELECT COUNT(*) FROM popups").query(Long.class).single();
+
+        assertThat(seedMigrations).as("completed popup seed migrations").isEqualTo(6);
+        assertThat(popupCount).as("popups in the seeded HTTP test database").isEqualTo(500);
+
+        expectedIds = jdbc.sql("""
+                SELECT id FROM popups
+                WHERE status = 'ENABLED' AND operation_ends_at > UTC_TIMESTAMP(6)
+                ORDER BY booking_opens_at, id
+                """).query(Long.class).list();
+
+        assertThat(expectedIds.size()).isBetween(DEFAULT_SIZE, 499);
+    }
+
+    // 파라미터를 생략하면 기본 크기 20으로 첫 페이지를 반환한다.
+    @Test
+    void returnsFirstPageWithDefaultSize() throws IOException, InterruptedException {
+        JsonNode page = getPage("/popups", 200);
+
+        assertPageMetadata(page, 0, DEFAULT_SIZE, Math.ceilDiv(expectedIds.size(), DEFAULT_SIZE));
+        assertThat(popupIds(page)).containsExactlyElementsOf(expectedIds.subList(0, DEFAULT_SIZE));
+    }
+
+    // 페이지 크기 20·25에서 정렬된 목록 전체와 마지막 페이지 이후의 빈 응답을 확인한다.
+    @ParameterizedTest(name = "size={0}")
+    @ValueSource(ints = {20, 25})
+    void returnsSortedPopupsAcrossAllPages(int size) throws IOException, InterruptedException {
+        int totalPages = Math.ceilDiv(expectedIds.size(), size);
+        Set<String> statuses = new HashSet<>();
+
+        for (int number = 0; number < totalPages; number++) {
+            JsonNode page = getPage("/popups?page=" + number + "&size=" + size, 200);
+            assertPageMetadata(page, number, size, totalPages);
+            assertThat(popupIds(page)).as("page=%s, size=%s", number, size).containsExactlyElementsOf(
+                    expectedIds.subList(number * size, Math.min((number + 1) * size, expectedIds.size())));
+            page.required("content").forEach(popup -> statuses.add(popup.required("status").asString()));
+        }
+
+        JsonNode beyondLast = getPage("/popups?page=" + totalPages + "&size=" + size, 200);
+        assertPageMetadata(beyondLast, totalPages, size, totalPages);
+        assertThat(popupIds(beyondLast)).isEmpty();
+        // 시드에 남은 자리라도 슬롯이 끝나면 검증 시각에 따라 매진으로 표시될 수 있다.
+        assertThat(statuses).contains("OPEN", "SCHEDULED")
+                .isSubsetOf("OPEN", "SCHEDULED", "SOLD_OUT");
+    }
+
+    // 존재하지 않는 큰 페이지는 요청한 페이지 번호와 실제 전체 페이지 수를 유지한다.
+    @ParameterizedTest(name = "page={0}")
+    @ValueSource(ints = {10_000, Integer.MAX_VALUE})
+    void returnsEmptyContentForLargePageNumbers(int pageNumber) throws IOException, InterruptedException {
+        JsonNode page = getPage("/popups?page=" + pageNumber + "&size=20", 200);
+
+        assertPageMetadata(page, pageNumber, 20, Math.ceilDiv(expectedIds.size(), 20));
+        assertThat(popupIds(page)).isEmpty();
+    }
+
+    // 최대 페이지 크기를 넘긴 요청은 HTTP 400 오류를 반환한다.
+    @Test
+    void rejectsSizeAboveMaximum() throws IOException, InterruptedException {
+        JsonNode error = getPage("/popups?size=" + (MAX_SIZE + 1), 400);
+
+        assertThat(error.required("code").asString()).isEqualTo("VALIDATION_FAILED");
+        assertThat(error.required("fieldErrors").required(0).required("field").asString()).isEqualTo("size");
+    }
+
+    private JsonNode getPage(String path, int expectedStatus) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(Duration.ofSeconds(5))
+                .build();
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).as("%s: %s", path, response.body()).isEqualTo(expectedStatus);
+        return json.readTree(response.body());
+    }
+
+    private void assertPageMetadata(JsonNode response, int page, int size, int totalPages) {
+        assertThat(response.required("page").asInt()).isEqualTo(page);
+        assertThat(response.required("size").asInt()).isEqualTo(size);
+        assertThat(response.required("totalPages").asInt()).isEqualTo(totalPages);
+    }
+
+    private List<Long> popupIds(JsonNode page) {
+        JsonNode content = page.required("content");
+        assertThat(content.isArray()).isTrue();
+        return StreamSupport.stream(content.spliterator(), false)
+                .map(popup -> popup.required("popupId").asLong())
+                .toList();
+    }
+}

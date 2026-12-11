@@ -50,16 +50,22 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: 백엔드 실행 파일 빌드
-        run: ./gradlew :core-app:bootJar
-
       - name: 별도 MySQL에 스키마와 시드 적용
         run: |
           docker compose up -d flyway-dev
           docker compose wait flyway-dev
 
-      - name: 시드 재실행과 GET /popups 검증
-        run: python3 scripts/ci/check_seeded_popups.py core-app/build/libs/*-SNAPSHOT.jar
+      - name: Flyway 시드 재실행 검증
+        run: python3 scripts/ci/check_seeded_popups.py
+
+      - name: JUnit으로 GET /popups 검증
+        env:
+          SEEDED_HTTP_DB_URL: jdbc:mysql://127.0.0.1:3306/popeye
+        run: ./gradlew :core-app:seededHttpTest
+
+      - name: HTTP 통합 테스트 결과 요약
+        if: always()
+        run: python3 scripts/ci/summarize_junit.py seededHttpTest
 
       - name: 실패 시 Compose 로그 표시
         if: failure()

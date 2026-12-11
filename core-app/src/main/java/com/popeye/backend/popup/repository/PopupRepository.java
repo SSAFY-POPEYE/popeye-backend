@@ -1,64 +1,59 @@
-package com.popeye.backend.popup;
+package com.popeye.backend.popup.repository;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import com.popeye.backend.popup.dto.PopupSummaryResponse;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Repository;
 
-@Service
-class PopupListQuery {
-
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+@Repository
+public class PopupRepository {
 
     private final JdbcClient jdbc;
 
-    PopupListQuery(JdbcClient jdbc) {
+    public PopupRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
-    @Transactional(readOnly = true)
-    public PopupPage findPage(int page, int size) {
-        LocalDate today = LocalDate.now(SEOUL);
-        long total = jdbc.sql("""
+    public long countVisible(LocalDateTime now) {
+        return jdbc.sql("""
                 SELECT COUNT(*)
                 FROM popups
-                WHERE operation_end_date >= :today
+                WHERE status = 'ENABLED' AND operation_ends_at > :now
                 """)
-                .param("today", today)
+                .param("now", now)
                 .query(Long.class)
                 .single();
+    }
 
-        long totalPages = Math.ceilDiv(total, size);
-        if (page >= totalPages) {
-            return new PopupPage(List.of(), page, size, totalPages);
-        }
-
-        List<PopupSummary> content = jdbc.sql("""
+    public List<PopupSummaryResponse> findVisible(LocalDateTime now, int size, long offset, ZoneId displayZone) {
+        return jdbc.sql("""
                 SELECT p.id, p.name, p.location, p.operation_start_date, p.operation_end_date,
                        UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch,
                        CASE
                            WHEN p.booking_opens_at > CURRENT_TIMESTAMP(6) THEN 'SCHEDULED'
                            WHEN EXISTS (
                                SELECT 1 FROM popup_slots s
-                               WHERE s.popup_id = p.id AND s.booked_count < s.capacity
+                               WHERE s.popup_id = p.id
+                                 AND s.ends_at > CURRENT_TIMESTAMP(6)
+                                 AND s.booked_count < s.capacity
                            ) THEN 'OPEN'
                            ELSE 'SOLD_OUT'
                        END AS booking_status
                 FROM popups p
-                WHERE p.operation_end_date >= :today
+                WHERE p.status = 'ENABLED' AND p.operation_ends_at > :now
                 ORDER BY p.booking_opens_at ASC, p.id ASC
                 LIMIT :size OFFSET :offset
                 """)
-                .param("today", today)
+                .param("now", now)
                 .param("size", size)
-                .param("offset", (long) page * size)
-                .query((row, rowNumber) -> new PopupSummary(
+                .param("offset", offset)
+                .query((row, rowNumber) -> new PopupSummaryResponse(
                         row.getLong("id"),
                         row.getString("name"),
                         row.getString("location"),
@@ -67,14 +62,7 @@ class PopupListQuery {
                         row.getString("booking_status"),
                         Instant.EPOCH.plus(row.getBigDecimal("opens_at_epoch").movePointRight(6).longValueExact(),
                                         ChronoUnit.MICROS)
-                                .atZone(SEOUL).toOffsetDateTime()))
+                                .atZone(displayZone).toOffsetDateTime()))
                 .list();
-
-        return new PopupPage(content, page, size, totalPages);
     }
-
-    record PopupPage(List<PopupSummary> content, int page, int size, long totalPages) {}
-
-    record PopupSummary(long popupId, String name, String place, LocalDate startDate,
-                        LocalDate endDate, String status, OffsetDateTime openAt) {}
 }

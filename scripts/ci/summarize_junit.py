@@ -2,11 +2,13 @@
 
 from collections import Counter
 import os
+import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-reports = sorted(Path(".").glob("*-app/build/test-results/test/TEST-*.xml"))
+test_task = sys.argv[1] if len(sys.argv) > 1 else "test"
+reports = sorted(Path(".").glob(f"*-app/build/test-results/{test_task}/TEST-*.xml"))
 results = []
 for report in reports:
     for case in ET.parse(report).iter("testcase"):
