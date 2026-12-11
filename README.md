@@ -85,7 +85,7 @@ API-03은 `visibility = 'ENABLED'`이고 `operation_ends_at`이 조회 시각보
 
 ## 기술 구성
 
-회원가입 요청·응답과 검증 정책은 [API-01 회원가입](docs/api-01-signup.md)을 참고합니다.
+회원가입 요청·응답과 검증 정책은 [API-01 회원가입](docs/api-01-signup.md), 로그인과 필수 실행 설정은 [API-02 로그인](docs/api-02-login.md)을 참고합니다. 핵심 앱 시작 전 외부 JWT 개인키·공개키 경로와 유효기간·동시 로그인 처리 한도를 설정해야 합니다. 운영 유효기간과 운영 한도에는 기본값이 없습니다.
 
 - Java 21, Spring Boot 4.2.0
 - Gradle Wrapper, JUnit

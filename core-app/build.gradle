@@ -1,6 +1,8 @@
 description = 'popeye-core-app'
 
 dependencies {
+    // JWT signing/verification only; HTTP security filters are a separate requirement.
+    implementation 'org.springframework.security:spring-security-oauth2-jose'
     // Spring Web
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
