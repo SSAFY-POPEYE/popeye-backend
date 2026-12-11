@@ -12,6 +12,13 @@ spring:
       host: "${REDIS_HOST:127.0.0.1}"
       port: "${REDIS_PORT:6379}"
 
+springdoc:
+  paths-to-match:
+    - /auth/signup
+    - /auth/login
+  swagger-ui:
+    disable-swagger-default-url: true
+
 popeye:
   auth:
     private-key-path: "${JWT_PRIVATE_KEY_PATH:}"

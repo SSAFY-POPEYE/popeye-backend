@@ -12,8 +12,16 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.exc.MismatchedInputException;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 @RestController
+@Tag(name = "회원 인증", description = "인증 없이 호출하는 회원가입·로그인 API")
 class SignupController {
     private final SignupService signupService;
 
@@ -22,6 +30,20 @@ class SignupController {
     }
 
     @PostMapping("/auth/signup")
+    @Operation(operationId = "signup", summary = "API-01 회원가입",
+            description = "계정을 생성하고 memberId만 반환합니다. 토큰은 발급하지 않습니다. "
+                    + "반복·동시 요청은 이메일 UNIQUE 제약으로 중복을 방지하며, 이미 가입된 이메일은 409입니다.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "201", description = "회원가입 성공",
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = SignupResponse.class),
+                        examples = @ExampleObject(value = "{\"memberId\":1}"))),
+        @ApiResponse(responseCode = "400", description = "필수값·형식 오류. 확인 가능한 필드를 fieldErrors에 반환",
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
+                        examples = @ExampleObject(value = "{\"code\":\"VALIDATION_FAILED\",\"message\":\"회원가입 입력값이 올바르지 않습니다.\",\"fieldErrors\":[{\"field\":\"birthDate\",\"reason\":\"생년월일은 오늘보다 이전이어야 합니다.\"}]}"))),
+        @ApiResponse(responseCode = "409", description = "이미 가입된 이메일",
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
+                        examples = @ExampleObject(value = "{\"code\":\"EMAIL_DUPLICATED\",\"message\":\"이미 가입된 이메일이에요.\",\"fieldErrors\":[]}")))
+    })
     ResponseEntity<SignupResponse> signup(@RequestBody SignupRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(new SignupResponse(signupService.signup(request)));
     }
@@ -58,6 +80,8 @@ class SignupController {
                 "EMAIL_DUPLICATED", exception.getMessage(), List.of()));
     }
 
-    record SignupResponse(long memberId) {}
+    @Schema(name = "SignupResponse", description = "회원가입 성공 응답")
+    record SignupResponse(@Schema(description = "생성된 회원 ID", example = "1") long memberId) {}
+    @Schema(name = "SignupErrorResponse", description = "회원가입 오류. fieldErrors는 입력 오류일 때만 채웁니다.")
     record ErrorResponse(String code, String message, List<SignupValidation.FieldError> fieldErrors) {}
 }

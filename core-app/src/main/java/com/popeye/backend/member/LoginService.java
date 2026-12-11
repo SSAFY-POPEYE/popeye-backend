@@ -2,6 +2,7 @@ package com.popeye.backend.member;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 @Service
 class LoginService {
@@ -35,7 +36,9 @@ class LoginService {
         public String toString() { return "StoredMember[redacted]"; }
     }
 
-    record MemberResponse(long memberId, String name) {}
+    @Schema(name = "LoginMemberResponse", description = "로그인한 회원의 기본 정보")
+    record MemberResponse(@Schema(example = "1") long memberId, @Schema(example = "가입회원") String name) {}
+    @Schema(name = "LoginResponse", description = "로그인 성공 응답")
     record LoginResponse(String accessToken, MemberResponse member) {
         @Override
         public String toString() { return "LoginResponse[redacted]"; }
