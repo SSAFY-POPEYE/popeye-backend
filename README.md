@@ -38,6 +38,8 @@ Flyway는 각 배치와 `apply.sql`을 합친 SQL의 체크섬을 저장합니�
 
 ## 기술 구성
 
+회원가입 요청·응답과 검증 정책은 [API-01 회원가입](docs/api-01-signup.md)을 참고합니다.
+
 - Java 21, Spring Boot 4.2.0
 - Gradle Wrapper, JUnit
 - Spring Web MVC, Validation, Actuator
