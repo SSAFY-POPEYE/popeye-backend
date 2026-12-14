@@ -62,26 +62,33 @@ SEEDED_HTTP_DB_URL=jdbc:mysql://127.0.0.1:3306/popeye ./gradlew :core-app:seeded
 
 ### 팝업 운영 상태와 종료 시각
 
-V6에서 DB의 공개 상태 컬럼을 `popups.visibility`로 바꿨습니다. 이 컬럼은 운영자가 관리하는 공개 상태(`ENABLED` 또는 `DISABLED`)입니다. `operation_ends_at`은 UTC로 저장하는 운영 종료 시각이며, 팝업을 등록할 때 명시합니다. V4에서 종료일 단독 인덱스를 제거하고, V5에서 `operation_end_date`를 제거했습니다. API 응답의 `endDate`는 종료 시각을 서울 기준 마지막 운영일로 변환한 값입니다. 다음 날 00:00에 종료하는 팝업은 전날을 마지막 운영일로 반환합니다.
+V6에서 DB의 공개 상태 컬럼을 `popups.visibility`로 바꿨습니다. 이 컬럼은 운영자가 관리하는 공개 상태(`ENABLED` 또는 `DISABLED`)입니다. `operation_ends_at`은 UTC로 저장하는 운영 종료 시각이며, 팝업을 등록할 때 명시합니다. V4에서 종료일 단독 인덱스를 제거하고, V5에서 `operation_end_date`를 제거했습니다. API 응답의 `operationEndDate`는 종료 시각을 서울 기준 마지막 운영일로 변환한 값입니다. 다음 날 00:00에 종료하는 팝업은 전날을 마지막 운영일로 반환합니다.
 
-API-03은 `visibility = 'ENABLED'`이고 `operation_ends_at`이 조회 시각보다 늦으며 회차가 하나 이상 등록된 팝업만 목록과 `totalPages`에 포함합니다. 두 조건에 대응하는 복합 인덱스는 `(visibility, operation_ends_at)`입니다. 응답의 `status`는 계속 예약 상태(`SCHEDULED`, `OPEN`, `SOLD_OUT`)를 의미합니다. 예약 오픈 후에는 시작 시각이 조회 시각보다 늦은 슬롯에 잔여석이 있을 때만 `OPEN`으로 표시합니다. 팝업 노출과 예약 상태는 요청마다 공용 UTC Clock에서 읽은 같은 시각을 기준으로 계산합니다.
+API-03 목록과 API-04 상세는 `visibility = 'ENABLED'`이고 `operation_ends_at`이 조회 시각보다 늦은 팝업을 노출합니다. 회차가 없어도 목록과 `totalElements`에 포함하며, 상세는 `200 OK`와 빈 `timeSlots` 배열을 반환합니다. 두 조건에 대응하는 복합 인덱스는 `(visibility, operation_ends_at)`입니다.
+
+예약 상태는 오픈 전이면 `UPCOMING`입니다. 오픈 정각부터는 아직 시작하지 않은 회차에 잔여석이 있으면 `OPEN`, 그 외에는 `SOLD_OUT`입니다. 회차가 없는 경우도 같은 규칙을 적용합니다. 각 요청은 조회와 상태 계산에 공용 UTC Clock에서 읽은 같은 시각을 사용합니다.
 
 종료 시각이 지나면 조회에서 즉시 제외됩니다. 추후 배치가 종료된 `ENABLED` 행을 `DISABLED`로 바꿀 수 있습니다. 배치를 도입할 때는 운영자가 직접 숨긴 팝업과 자동으로 비활성화된 팝업을 구분하는 방법과 운영 기간 연장 시 재활성화 기준을 함께 정합니다.
 
 ### API-03 빈 페이지 응답
 
-목록에 표시할 팝업이 460개일 때 `GET /popups?page=10000&size=20`은 `200 OK`를 반환합니다.
+목록에 표시할 팝업이 453개일 때 `GET /popups?page=10000&size=20`은 `200 OK`를 반환합니다.
 
 ```json
 {
-  "content": [],
-  "page": 10000,
-  "size": 20,
-  "totalPages": 23
+  "code": "POPUP_LIST",
+  "data": {
+    "items": [],
+    "page": 10000,
+    "size": 20,
+    "totalElements": 453,
+    "totalPages": 23,
+    "hasNext": false
+  }
 }
 ```
 
-`page`와 `size`는 요청값이고, `totalPages`는 조회 대상의 실제 페이지 수입니다. 조회 대상이 하나도 없으면 `totalPages`는 `0`입니다. 프론트는 `page + 1 < totalPages`일 때만 다음 페이지를 요청할 수 있습니다.
+`data.items`의 각 항목은 문자열 `popupId`, `name`, `location`, `operationStartDate`, `operationEndDate`, `bookingOpensAt`, `status`를 포함합니다. `page`와 `size`는 요청값이며, 조회 대상이 없으면 `totalElements`와 `totalPages`가 모두 `0`입니다. 프론트는 `hasNext`가 `true`일 때 다음 페이지를 요청합니다. 성공과 입력 오류 응답은 `Cache-Control: no-store`로 제공합니다.
 
 ## Swagger API 문서
 

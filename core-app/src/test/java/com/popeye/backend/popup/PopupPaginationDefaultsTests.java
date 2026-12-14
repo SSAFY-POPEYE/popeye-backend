@@ -3,7 +3,8 @@ package com.popeye.backend.popup;
 import java.util.List;
 
 import com.popeye.backend.popup.controller.PopupListController;
-import com.popeye.backend.popup.dto.PopupPageResponse;
+import com.popeye.backend.popup.dto.PopupListResponse;
+import com.popeye.backend.popup.dto.PopupListResponse.Data;
 import com.popeye.backend.popup.service.PopupListService;
 
 import org.junit.jupiter.api.Test;
@@ -36,33 +37,33 @@ class PopupPaginationDefaultsTests {
     // 페이지와 크기를 생략하면 설정에서 지정한 기본값을 사용한다.
     @Test
     void usesConfiguredDefaultsWhenPaginationParametersAreOmitted() throws Exception {
-        given(popupList.findPage(2, 15)).willReturn(new PopupPageResponse(List.of(), 2, 15, 0));
+        given(popupList.findPage(2, 15)).willReturn(PopupListResponse.of(new Data(List.of(), 2, 15, 0, 0, false)));
 
         mvc.perform(get("/popups"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.page").value(2))
-                .andExpect(jsonPath("$.size").value(15));
+                .andExpect(jsonPath("$.data.page").value(2))
+                .andExpect(jsonPath("$.data.size").value(15));
     }
 
     // 요청에서 지정한 페이지와 크기가 설정 기본값보다 우선한다.
     @Test
     void requestParametersOverrideConfiguredDefaults() throws Exception {
-        given(popupList.findPage(0, 5)).willReturn(new PopupPageResponse(List.of(), 0, 5, 0));
+        given(popupList.findPage(0, 5)).willReturn(PopupListResponse.of(new Data(List.of(), 0, 5, 0, 0, false)));
 
         mvc.perform(get("/popups").param("page", "0").param("size", "5"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.page").value(0))
-                .andExpect(jsonPath("$.size").value(5));
+                .andExpect(jsonPath("$.data.page").value(0))
+                .andExpect(jsonPath("$.data.size").value(5));
     }
 
     // 설정된 최대 크기와 같은 요청은 허용한다.
     @Test
     void acceptsTheConfiguredMaximumSize() throws Exception {
-        given(popupList.findPage(0, 30)).willReturn(new PopupPageResponse(List.of(), 0, 30, 0));
+        given(popupList.findPage(0, 30)).willReturn(PopupListResponse.of(new Data(List.of(), 0, 30, 0, 0, false)));
 
         mvc.perform(get("/popups").param("page", "0").param("size", "30"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.size").value(30));
+                .andExpect(jsonPath("$.data.size").value(30));
     }
 
     // 설정된 최대 크기를 넘으면 팝업 조회 전에 400을 반환한다.

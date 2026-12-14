@@ -10,9 +10,5 @@ public record PopupDetailResponse(String code, Detail data) {
                          LocalDate operationStartDate, LocalDate operationEndDate, OffsetDateTime bookingOpensAt,
                          int maxCompanions, BookingStatus status, List<TimeSlot> timeSlots) {}
 
-    public enum BookingStatus {
-        UPCOMING, OPEN, SOLD_OUT
-    }
-
     public record TimeSlot(String slotId, OffsetDateTime startsAt, OffsetDateTime endsAt) {}
 }

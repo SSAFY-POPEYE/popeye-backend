@@ -17,7 +17,6 @@ public class PopupRepository {
 
     private static final String VISIBLE_POPUP = """
             p.visibility = 'ENABLED' AND p.operation_ends_at > :now
-            AND EXISTS (SELECT 1 FROM popup_slots s WHERE s.popup_id = p.id)
             """;
 
     private final JdbcClient jdbc;
@@ -43,16 +42,12 @@ public class PopupRepository {
         return jdbc.sql("""
                 SELECT p.id, p.name, p.location, p.operation_start_date, p.operation_ends_at,
                        UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch,
-                       CASE
-                           WHEN UNIX_TIMESTAMP(p.booking_opens_at) > :nowEpoch THEN 'SCHEDULED'
-                           WHEN EXISTS (
-                               SELECT 1 FROM popup_slots s
-                               WHERE s.popup_id = p.id
-                                 AND UNIX_TIMESTAMP(s.starts_at) > :nowEpoch
-                                 AND s.booked_count < s.capacity
-                           ) THEN 'OPEN'
-                           ELSE 'SOLD_OUT'
-                       END AS booking_status
+                       EXISTS (
+                           SELECT 1 FROM popup_slots s
+                           WHERE s.popup_id = p.id
+                             AND UNIX_TIMESTAMP(s.starts_at) > :nowEpoch
+                             AND s.booked_count < s.capacity
+                       ) AS has_available_slot
                 FROM popups p
                 WHERE %s
                 ORDER BY p.booking_opens_at ASC, p.id ASC
@@ -68,8 +63,8 @@ public class PopupRepository {
                         row.getString("location"),
                         row.getObject("operation_start_date", LocalDate.class),
                         row.getObject("operation_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
-                        row.getString("booking_status"),
-                        fromEpochSeconds(row.getBigDecimal("opens_at_epoch"))))
+                        fromEpochSeconds(row.getBigDecimal("opens_at_epoch")),
+                        row.getBoolean("has_available_slot")))
                 .list();
     }
 
@@ -78,8 +73,8 @@ public class PopupRepository {
                 SELECT p.id, p.name, p.location, p.description, p.operation_start_date, p.operation_ends_at,
                        UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch, p.max_companions
                 FROM popups p
-                WHERE p.id = :popupId AND p.visibility = 'ENABLED' AND p.operation_ends_at > :now
-                """)
+                WHERE p.id = :popupId AND %s
+                """.formatted(VISIBLE_POPUP))
                 .param("popupId", popupId)
                 .param("now", LocalDateTime.ofInstant(now, ZoneOffset.UTC))
                 .query((row, rowNumber) -> new DetailRow(
@@ -114,7 +109,6 @@ public class PopupRepository {
 
     public record SlotRow(long slotId, Instant startsAt, Instant endsAt, boolean hasCapacity) {}
 
-    public record PopupRow(long popupId, String name, String place, LocalDate startDate, Instant endsAt,
-                           String status, Instant openAt) {
-    }
+    public record PopupRow(long popupId, String name, String location, LocalDate startDate, Instant endsAt,
+                           Instant opensAt, boolean hasAvailableSlot) {}
 }

@@ -6,8 +6,9 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-import com.popeye.backend.popup.dto.PopupPageResponse;
-import com.popeye.backend.popup.dto.PopupSummaryResponse;
+import com.popeye.backend.popup.dto.PopupListResponse;
+import com.popeye.backend.popup.dto.PopupListResponse.Data;
+import com.popeye.backend.popup.dto.PopupListResponse.Item;
 import com.popeye.backend.popup.repository.PopupRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -27,19 +28,22 @@ public class PopupListService {
     }
 
     @Transactional(readOnly = true)
-    public PopupPageResponse findPage(int page, int size) {
+    public PopupListResponse findPage(int page, int size) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        long totalPages = Math.ceilDiv(popupRepository.countVisible(now), size);
+        long totalElements = popupRepository.countVisible(now);
+        long totalPages = Math.ceilDiv(totalElements, size);
         if (page >= totalPages) {
-            return new PopupPageResponse(List.of(), page, size, totalPages);
+            return PopupListResponse.of(new Data(List.of(), page, size, totalElements, totalPages, false));
         }
 
         long offset = (long) page * size;
-        List<PopupSummaryResponse> content = popupRepository.findVisible(now, size, offset).stream()
-                .map(row -> new PopupSummaryResponse(row.popupId(), row.name(), row.place(), row.startDate(),
+        List<Item> items = popupRepository.findVisible(now, size, offset).stream()
+                .map(row -> new Item(Long.toString(row.popupId()), row.name(), row.location(), row.startDate(),
                         row.endsAt().minus(1, ChronoUnit.MICROS).atZone(SEOUL).toLocalDate(),
-                        row.status(), row.openAt().atZone(SEOUL).toOffsetDateTime()))
+                        row.opensAt().atZone(SEOUL).toOffsetDateTime(),
+                        BookingStatusPolicy.of(row.opensAt(), row.hasAvailableSlot(), now)))
                 .toList();
-        return new PopupPageResponse(content, page, size, totalPages);
+        boolean hasNext = (long) page + 1 < totalPages;
+        return PopupListResponse.of(new Data(items, page, size, totalElements, totalPages, hasNext));
     }
 }

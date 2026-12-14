@@ -8,6 +8,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import com.popeye.backend.popup.repository.PopupRepository;
 import com.popeye.backend.popup.repository.PopupRepository.PopupRow;
@@ -19,14 +20,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -55,6 +62,9 @@ class PopupListApiTests {
     @Autowired
     private PopupRepository popupRepository;
 
+    @Autowired
+    private JsonMapper json;
+
     // 정렬·페이지 이동과 잔여석이 일부만 있거나 오픈 전인 팝업의 예약 상태를 검증한다.
     @Test
     void sortsByBookingOpeningTimeAndIdBeforePaginating() throws Exception {
@@ -74,35 +84,45 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups").param("page", "0").param("size", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(2))
-                .andExpect(jsonPath("$.content[0].popupId").value(101))
-                .andExpect(jsonPath("$.content[0].name").value("예약 중"))
-                .andExpect(jsonPath("$.content[0].place").value("서울"))
-                .andExpect(jsonPath("$.content[0].startDate").value(today.minusDays(1).toString()))
-                .andExpect(jsonPath("$.content[0].endDate").value(today.toString()))
-                .andExpect(jsonPath("$.content[0].openAt").value(expectedOpenAt))
-                .andExpect(jsonPath("$.content[0].status").value("OPEN"))
-                .andExpect(jsonPath("$.content[0].visibility").doesNotExist())
-                .andExpect(jsonPath("$.content[1].popupId").value(102))
-                .andExpect(jsonPath("$.content[1].status").value("SOLD_OUT"))
-                .andExpect(jsonPath("$.page").value(0))
-                .andExpect(jsonPath("$.size").value(2))
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("POPUP_LIST"))
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].popupId").isString())
+                .andExpect(jsonPath("$.data.items[0].popupId").value("101"))
+                .andExpect(jsonPath("$.data.items[0].name").value("예약 중"))
+                .andExpect(jsonPath("$.data.items[0].location").value("서울"))
+                .andExpect(jsonPath("$.data.items[0].operationStartDate").value(today.minusDays(1).toString()))
+                .andExpect(jsonPath("$.data.items[0].operationEndDate").value(today.toString()))
+                .andExpect(jsonPath("$.data.items[0].bookingOpensAt").value(expectedOpenAt))
+                .andExpect(jsonPath("$.data.items[0].status").value("OPEN"))
+                .andExpect(jsonPath("$.data.items[0].visibility").doesNotExist())
+                .andExpect(jsonPath("$.data.items[1].popupId").value("102"))
+                .andExpect(jsonPath("$.data.items[1].status").value("SOLD_OUT"))
+                .andExpect(jsonPath("$.data.page").value(0))
+                .andExpect(jsonPath("$.data.size").value(2))
+                .andExpect(jsonPath("$.data.totalElements").value(3))
+                .andExpect(jsonPath("$.data.totalPages").value(2))
+                .andExpect(jsonPath("$.data.hasNext").value(true));
 
         mvc.perform(get("/popups").param("page", "1").param("size", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(1))
-                .andExpect(jsonPath("$.content[0].popupId").value(99))
-                .andExpect(jsonPath("$.content[0].status").value("SCHEDULED"))
-                .andExpect(jsonPath("$.page").value(1))
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].popupId").value("99"))
+                .andExpect(jsonPath("$.data.items[0].status").value("UPCOMING"))
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.totalPages").value(2))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
 
         mvc.perform(get("/popups").param("page", "2").param("size", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content").isEmpty())
-                .andExpect(jsonPath("$.page").value(2))
-                .andExpect(jsonPath("$.size").value(2))
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.code").value("POPUP_LIST"))
+                .andExpect(jsonPath("$.data.page").value(2))
+                .andExpect(jsonPath("$.data.size").value(2))
+                .andExpect(jsonPath("$.data.totalElements").value(3))
+                .andExpect(jsonPath("$.data.totalPages").value(2))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
     }
 
     // 종료된 슬롯에만 잔여석이 있으면 운영 중인 팝업은 매진으로 표시한다.
@@ -117,10 +137,10 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(1))
-                .andExpect(jsonPath("$.content[0].popupId").value(105))
-                .andExpect(jsonPath("$.content[0].status").value("SOLD_OUT"))
-                .andExpect(jsonPath("$.totalPages").value(1));
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].popupId").value("105"))
+                .andExpect(jsonPath("$.data.items[0].status").value("SOLD_OUT"))
+                .andExpect(jsonPath("$.data.totalPages").value(1));
     }
 
     // 진행 중인 회차에만 잔여석이 있고 이후 회차가 매진이면 팝업은 매진으로 표시한다.
@@ -135,10 +155,10 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups"))
                 .andExpectAll(status().isOk(),
-                        jsonPath("$.content.length()").value(1),
-                        jsonPath("$.content[0].popupId").value(106),
-                        jsonPath("$.content[0].status").value("SOLD_OUT"),
-                        jsonPath("$.totalPages").value(1));
+                        jsonPath("$.data.items.length()").value(1),
+                        jsonPath("$.data.items[0].popupId").value("106"),
+                        jsonPath("$.data.items[0].status").value("SOLD_OUT"),
+                        jsonPath("$.data.totalPages").value(1));
     }
 
     // 회차 시작 직전까지 예약할 수 있고 시작 정각부터 잔여석 계산에서 제외한다.
@@ -152,14 +172,14 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups"))
                 .andExpectAll(status().isOk(),
-                        jsonPath("$.content.length()").value(1),
-                        jsonPath("$.content[0].status").value(expectedStatus),
-                        jsonPath("$.totalPages").value(1));
+                        jsonPath("$.data.items.length()").value(1),
+                        jsonPath("$.data.items[0].status").value(expectedStatus),
+                        jsonPath("$.data.totalPages").value(1));
     }
 
     // 예약 오픈 정각부터 미래 회차에 잔여석이 있으면 예약 중으로 표시한다.
     @ParameterizedTest
-    @CsvSource({"1,SCHEDULED", "0,OPEN", "-1,OPEN"})
+    @CsvSource({"1,UPCOMING", "0,OPEN", "-1,OPEN"})
     void usesTheSameClockAtTheBookingOpeningBoundary(long openingOffsetSeconds, String expectedStatus)
             throws Exception {
         LocalDate endDate = NOW.atZone(SEOUL).toLocalDate().plusDays(1);
@@ -169,13 +189,13 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].status").value(expectedStatus));
+                .andExpect(jsonPath("$.data.items[0].status").value(expectedStatus));
     }
 
-    // 회차가 없는 팝업은 예약 오픈 여부와 관계없이 목록과 페이지 수에서 제외한다.
+    // 회차가 없는 공개 팝업도 목록과 전체 건수에 포함하고 상세의 회차는 비운다.
     @ParameterizedTest(name = "bookingHasOpened={0}")
     @ValueSource(booleans = {false, true})
-    void hidesPopupsWithoutAnySlotsRegardlessOfBookingOpeningTime(boolean bookingHasOpened) throws Exception {
+    void includesPublicPopupsWithoutSlotsAndKeepsTheirDetailAccessible(boolean bookingHasOpened) throws Exception {
         Instant now = NOW;
         LocalDate endDate = now.atZone(SEOUL).toLocalDate().plusDays(1);
         Instant opensWithoutSlots = now.plus(bookingHasOpened ? -1 : 1, ChronoUnit.HOURS);
@@ -186,10 +206,43 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups").param("size", "1"))
                 .andExpectAll(status().isOk(),
-                        jsonPath("$.content.length()").value(1),
-                        jsonPath("$.content[0].popupId").value(108),
-                        jsonPath("$.content[0].status").value("SCHEDULED"),
-                        jsonPath("$.totalPages").value(1));
+                        jsonPath("$.data.items.length()").value(1),
+                        jsonPath("$.data.items[0].popupId").value("107"),
+                        jsonPath("$.data.items[0].status").value(bookingHasOpened ? "SOLD_OUT" : "UPCOMING"),
+                        jsonPath("$.data.totalElements").value(2),
+                        jsonPath("$.data.totalPages").value(2),
+                        jsonPath("$.data.hasNext").value(true));
+
+        mvc.perform(get("/popups/107"))
+                .andExpectAll(status().isOk(),
+                        jsonPath("$.data.timeSlots").isArray(),
+                        jsonPath("$.data.timeSlots").isEmpty(),
+                        jsonPath("$.data.status").value(bookingHasOpened ? "SOLD_OUT" : "UPCOMING"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,3600,UPCOMING", "0,3600,OPEN", "-1,0,SOLD_OUT"})
+    void returnsTheSameSharedFieldsInListAndDetail(long openingOffset, long slotOffset, String expectedStatus)
+            throws Exception {
+        LocalDate endDate = NOW.atZone(SEOUL).toLocalDate().plusDays(1);
+        insertOwner();
+        insertPopup(109, "목록과 상세의 공통 팝업", endDate, NOW.plusSeconds(openingOffset));
+        insertSlot(109, NOW.plusSeconds(slotOffset), 2, 1);
+
+        String listBody = mvc.perform(get("/popups"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].status").value(expectedStatus))
+                .andReturn().getResponse().getContentAsString();
+        String detailBody = mvc.perform(get("/popups/109"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode item = json.readTree(listBody).required("data").required("items").required(0);
+        JsonNode detail = json.readTree(detailBody).required("data");
+        for (String field : List.of("popupId", "name", "location", "operationStartDate",
+                "operationEndDate", "bookingOpensAt", "status")) {
+            assertThat(item.required(field)).as(field).isEqualTo(detail.required(field));
+        }
     }
 
     // 운영자가 숨긴 팝업과 종료 시각이 지난 팝업을 목록과 페이지 수에서 함께 제외한다.
@@ -214,11 +267,12 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups").param("size", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(2))
-                .andExpect(jsonPath("$.content[0].popupId").value(110))
-                .andExpect(jsonPath("$.content[1].popupId").value(113))
-                .andExpect(jsonPath("$.content[1].status").value("SCHEDULED"))
-                .andExpect(jsonPath("$.totalPages").value(1));
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].popupId").value("110"))
+                .andExpect(jsonPath("$.data.items[1].popupId").value("113"))
+                .andExpect(jsonPath("$.data.items[1].status").value("UPCOMING"))
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.totalPages").value(1));
     }
 
     // 종료 직전만 노출하고 종료 시각과 같은 순간부터 목록과 건수에서 제외한다.
@@ -261,9 +315,9 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content").isArray())
-                .andExpect(jsonPath("$.content").isEmpty())
-                .andExpect(jsonPath("$.totalPages").value(0));
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.totalPages").value(0));
     }
 
     // 같은 오픈 시각의 팝업이 서로 다른 페이지에 있어도 ID순을 유지하고 여분 페이지를 만들지 않는다.
@@ -280,20 +334,20 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups").param("page", "0").param("size", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(1))
-                .andExpect(jsonPath("$.content[0].popupId").value(140))
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].popupId").value("140"))
+                .andExpect(jsonPath("$.data.totalPages").value(2));
 
         mvc.perform(get("/popups").param("page", "1").param("size", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(1))
-                .andExpect(jsonPath("$.content[0].popupId").value(141))
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].popupId").value("141"))
+                .andExpect(jsonPath("$.data.totalPages").value(2));
 
         mvc.perform(get("/popups").param("page", "2").param("size", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content").isEmpty())
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.totalPages").value(2));
     }
 
     // 종료 시각을 서울로 바꾸고, 정확히 자정에 끝나면 이전 날짜를 마지막 운영일로 반환한다.
@@ -309,7 +363,7 @@ class PopupListApiTests {
 
         mvc.perform(get("/popups"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].endDate").value(expectedEndDate));
+                .andExpect(jsonPath("$.data.items[0].operationEndDate").value(expectedEndDate));
     }
 
     // 서울 기준 다음 날 자정에 종료되는 팝업은 그 시각부터 제외한다.
@@ -361,19 +415,23 @@ class PopupListApiTests {
     void returnsAnEmptyArrayAndDefaultPaginationWhenNoPopupsExist() throws Exception {
         mvc.perform(get("/popups"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content").isArray())
-                .andExpect(jsonPath("$.content").isEmpty())
-                .andExpect(jsonPath("$.page").value(0))
-                .andExpect(jsonPath("$.size").value(20))
-                .andExpect(jsonPath("$.totalPages").value(0));
+                .andExpect(jsonPath("$.data.items").isArray())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.page").value(0))
+                .andExpect(jsonPath("$.data.size").value(20))
+                .andExpect(jsonPath("$.data.totalElements").value(0))
+                .andExpect(jsonPath("$.data.totalPages").value(0))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
     }
 
     // 음수 페이지, 0 크기, 소수, 문자 입력은 해당 필드의 400 오류로 반환한다.
     @ParameterizedTest
-    @CsvSource({"page,-1", "size,0", "page,1.5", "size,abc"})
+    @CsvSource({"page,-1", "size,0", "page,1.5", "page,abc", "size,abc"})
     void rejectsInvalidPagination(String parameter, String value) throws Exception {
         mvc.perform(get("/popups").param(parameter, value))
                 .andExpect(status().isBadRequest())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value(parameter));
     }
