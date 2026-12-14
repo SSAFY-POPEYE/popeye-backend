@@ -38,7 +38,7 @@ public class PopupRepository {
 
     public List<PopupRow> findVisible(Instant now, int size, long offset) {
         // SQL TIMESTAMP columns use epoch seconds; the popup end column is a UTC DATETIME.
-        BigDecimal nowEpoch = BigDecimal.valueOf(now.getEpochSecond()).add(BigDecimal.valueOf(now.getNano(), 9));
+        BigDecimal nowEpoch = epochSeconds(now);
         return jdbc.sql("""
                 SELECT p.id, p.name, p.location, p.operation_start_date, p.operation_ends_at,
                        UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch,
@@ -99,6 +99,32 @@ public class PopupRepository {
                         fromEpochSeconds(row.getBigDecimal("ends_at_epoch")), row.getBoolean("has_capacity")))
                 .list();
     }
+
+
+    public List<BookableSlotRow> findBookableSlots(long popupId, Instant now, Instant operationEndsAt) {
+        return jdbc.sql("""
+                SELECT s.id, UNIX_TIMESTAMP(s.starts_at) AS starts_at_epoch,
+                       UNIX_TIMESTAMP(s.ends_at) AS ends_at_epoch, s.capacity - s.booked_count AS remaining_capacity
+                FROM popup_slots s
+                WHERE s.popup_id = :popupId
+                  AND UNIX_TIMESTAMP(s.starts_at) > :nowEpoch
+                  AND UNIX_TIMESTAMP(s.ends_at) <= :operationEndEpoch
+                ORDER BY s.starts_at, s.id
+                """)
+                .param("popupId", popupId)
+                .param("nowEpoch", epochSeconds(now))
+                .param("operationEndEpoch", epochSeconds(operationEndsAt))
+                .query((row, rowNumber) -> new BookableSlotRow(row.getLong("id"),
+                        fromEpochSeconds(row.getBigDecimal("starts_at_epoch")),
+                        fromEpochSeconds(row.getBigDecimal("ends_at_epoch")), row.getInt("remaining_capacity")))
+                .list();
+    }
+
+    private static BigDecimal epochSeconds(Instant instant) {
+        return BigDecimal.valueOf(instant.getEpochSecond()).add(BigDecimal.valueOf(instant.getNano(), 9));
+    }
+
+    public record BookableSlotRow(long slotId, Instant startsAt, Instant endsAt, int remainingCapacity) {}
 
     private static Instant fromEpochSeconds(BigDecimal epochSeconds) {
         return Instant.EPOCH.plus(epochSeconds.movePointRight(6).longValueExact(), ChronoUnit.MICROS);
