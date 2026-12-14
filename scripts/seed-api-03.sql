@@ -14,7 +14,7 @@ SELECT n,
        CONCAT('[API-03] 팝업 ', LPAD(n, 2, '0')) AS popup_name,
        CASE
            WHEN n > 45 THEN 'ENDED'
-           WHEN n > 30 THEN 'SCHEDULED'
+           WHEN n > 30 THEN 'UPCOMING'
            WHEN MOD(n, 2) = 0 THEN 'SOLD_OUT'
            ELSE 'OPEN'
        END AS fixture_status,

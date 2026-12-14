@@ -84,7 +84,6 @@ class PopupSeededHttpTests {
         expectedIds = jdbc.sql("""
                 SELECT p.id FROM popups p
                 WHERE p.visibility = 'ENABLED' AND p.operation_ends_at > :now
-                  AND p.id IN (SELECT popup_id FROM popup_slots)
                 ORDER BY p.booking_opens_at, p.id
                 """)
                 .param("now", LocalDateTime.now(applicationClock))
@@ -115,15 +114,15 @@ class PopupSeededHttpTests {
             assertPageMetadata(page, number, size, totalPages);
             assertThat(popupIds(page)).as("page=%s, size=%s", number, size).containsExactlyElementsOf(
                     expectedIds.subList(number * size, Math.min((number + 1) * size, expectedIds.size())));
-            page.required("content").forEach(popup -> statuses.add(popup.required("status").asString()));
+            page.required("data").required("items").forEach(popup -> statuses.add(popup.required("status").asString()));
         }
 
         JsonNode beyondLast = getPage("/popups?page=" + totalPages + "&size=" + size, 200);
         assertPageMetadata(beyondLast, totalPages, size, totalPages);
         assertThat(popupIds(beyondLast)).isEmpty();
         // 시드에 남은 자리라도 슬롯이 이미 시작했으면 검증 시각에 따라 매진으로 표시될 수 있다.
-        assertThat(statuses).contains("OPEN", "SCHEDULED")
-                .isSubsetOf("OPEN", "SCHEDULED", "SOLD_OUT");
+        assertThat(statuses).contains("OPEN", "UPCOMING")
+                .isSubsetOf("OPEN", "UPCOMING", "SOLD_OUT");
     }
 
     // 존재하지 않는 큰 페이지는 요청한 페이지 번호와 실제 전체 페이지 수를 유지한다.
@@ -152,20 +151,29 @@ class PopupSeededHttpTests {
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
 
         assertThat(response.statusCode()).as("%s: %s", path, response.body()).isEqualTo(expectedStatus);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
         return json.readTree(response.body());
     }
 
     private void assertPageMetadata(JsonNode response, int page, int size, int totalPages) {
-        assertThat(response.required("page").asInt()).isEqualTo(page);
-        assertThat(response.required("size").asInt()).isEqualTo(size);
-        assertThat(response.required("totalPages").asInt()).isEqualTo(totalPages);
+        assertThat(response.required("code").asString()).isEqualTo("POPUP_LIST");
+        JsonNode data = response.required("data");
+        assertThat(data.required("page").asInt()).isEqualTo(page);
+        assertThat(data.required("size").asInt()).isEqualTo(size);
+        assertThat(data.required("totalPages").asInt()).isEqualTo(totalPages);
+        assertThat(data.required("totalElements").asLong()).isEqualTo(expectedIds.size());
+        assertThat(data.required("hasNext").asBoolean()).isEqualTo((long) page + 1 < totalPages);
     }
 
     private List<Long> popupIds(JsonNode page) {
-        JsonNode content = page.required("content");
-        assertThat(content.isArray()).isTrue();
-        return StreamSupport.stream(content.spliterator(), false)
-                .map(popup -> popup.required("popupId").asLong())
+        JsonNode items = page.required("data").required("items");
+        assertThat(items.isArray()).isTrue();
+        return StreamSupport.stream(items.spliterator(), false)
+                .map(popup -> popup.required("popupId"))
+                .map(id -> {
+                    assertThat(id.isString()).isTrue();
+                    return Long.parseLong(id.asString());
+                })
                 .toList();
     }
 }

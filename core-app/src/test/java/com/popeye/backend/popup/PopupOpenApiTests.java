@@ -2,7 +2,8 @@ package com.popeye.backend.popup;
 
 import java.util.List;
 
-import com.popeye.backend.popup.dto.PopupPageResponse;
+import com.popeye.backend.popup.dto.PopupListResponse;
+import com.popeye.backend.popup.dto.PopupListResponse.Data;
 import com.popeye.backend.popup.service.PopupListService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,11 +43,21 @@ class PopupOpenApiTests {
                 .andExpect(jsonPath("$.paths['/popups'].get.parameters[?(@.name == 'size')].schema.default")
                         .value(containsInAnyOrder(20)))
                 .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json'].schema['$ref']")
-                        .value("#/components/schemas/PopupPageResponse"))
+                        .value("#/components/schemas/PopupListResponse"))
                 .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
-                        + ".examples.emptyPage.value.content").isEmpty())
-                .andExpect(jsonPath("$.components.schemas.PopupSummaryResponse.properties.status.enum")
-                        .value(containsInAnyOrder("SCHEDULED", "OPEN", "SOLD_OUT")))
+                        + ".examples.emptyPage.value.data.items").isEmpty())
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
+                        + ".examples.emptyPage.value.data.totalElements").value(453))
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
+                        + ".examples.emptyPage.value.data.hasNext").value(false))
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
+                        + ".examples.normalPage.value.data.items[0].popupId").isString())
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].headers['Cache-Control'].schema.example")
+                        .value("no-store"))
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['400'].headers['Cache-Control'].schema.example")
+                        .value("no-store"))
+                .andExpect(jsonPath("$.components.schemas.PopupListItem.properties.status.enum")
+                        .value(containsInAnyOrder("UPCOMING", "OPEN", "SOLD_OUT")))
                 .andExpect(jsonPath("$.paths['/popups'].get.responses['400'].content['application/json'].schema['$ref']")
                         .value("#/components/schemas/PopupValidationError"))
                 .andExpect(jsonPath("$.paths['/popups'].get.responses['400'].content['application/json']"
@@ -68,14 +79,14 @@ class PopupOpenApiTests {
 
     @Test
     void returnsDocumentedResponsesWithoutAuthentication() throws Exception {
-        when(popupList.findPage(10000, 20)).thenReturn(new PopupPageResponse(List.of(), 10000, 20, 23));
+        when(popupList.findPage(10000, 20)).thenReturn(PopupListResponse.of(new Data(List.of(), 10000, 20, 453, 23, false)));
 
         mvc.perform(get("/popups").param("page", "10000"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content").isEmpty())
-                .andExpect(jsonPath("$.page").value(10000))
-                .andExpect(jsonPath("$.size").value(20))
-                .andExpect(jsonPath("$.totalPages").value(23));
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.page").value(10000))
+                .andExpect(jsonPath("$.data.size").value(20))
+                .andExpect(jsonPath("$.data.totalPages").value(23));
 
         mvc.perform(get("/popups").param("page", "-1"))
                 .andExpect(status().isBadRequest())

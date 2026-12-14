@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Optional;
 
 import com.popeye.backend.popup.dto.PopupDetailResponse;
-import com.popeye.backend.popup.dto.PopupDetailResponse.BookingStatus;
 import com.popeye.backend.popup.dto.PopupDetailResponse.Detail;
 import com.popeye.backend.popup.dto.PopupDetailResponse.TimeSlot;
 import com.popeye.backend.popup.repository.PopupRepository;
@@ -44,18 +43,11 @@ public class PopupDetailService {
                         slot.startsAt().atZone(SEOUL).toOffsetDateTime(),
                         slot.endsAt().atZone(SEOUL).toOffsetDateTime()))
                 .toList();
+        boolean hasAvailableSlot = slots.stream().anyMatch(slot -> slot.startsAt().isAfter(now) && slot.hasCapacity());
         return new PopupDetailResponse("POPUP_DETAIL", new Detail(Long.toString(popup.popupId()),
                 popup.name(), popup.location(), popup.description(), popup.startDate(),
                 popup.endsAt().minus(1, ChronoUnit.MICROS).atZone(SEOUL).toLocalDate(),
                 popup.opensAt().atZone(SEOUL).toOffsetDateTime(), popup.maxCompanions(),
-                bookingStatus(popup.opensAt(), slots, now), timeSlots));
-    }
-
-    private BookingStatus bookingStatus(Instant opensAt, List<SlotRow> slots, Instant now) {
-        if (now.isBefore(opensAt)) {
-            return BookingStatus.UPCOMING;
-        }
-        boolean hasAvailableSlot = slots.stream().anyMatch(slot -> slot.startsAt().isAfter(now) && slot.hasCapacity());
-        return hasAvailableSlot ? BookingStatus.OPEN : BookingStatus.SOLD_OUT;
+                BookingStatusPolicy.of(popup.opensAt(), hasAvailableSlot, now), timeSlots));
     }
 }
