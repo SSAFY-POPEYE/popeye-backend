@@ -1,8 +1,12 @@
 description = 'popeye-queue-app'
 
 dependencies {
+    implementation project(':auth-common')
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    // Test only: exercise queue authentication with the real core-app token issuer.
+    testImplementation(project(':core-app')) { transitive = false }
+    testImplementation 'org.springframework.security:spring-security-oauth2-jose'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

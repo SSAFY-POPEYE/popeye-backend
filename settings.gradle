@@ -1,3 +1,4 @@
 rootProject.name = 'popeye-backend'
 
 include 'core-app', 'queue-app'
+include 'auth-common'

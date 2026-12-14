@@ -9,7 +9,6 @@ import java.security.Signature;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
 /** Loads external PKCS#8/SPKI PEM once; never includes key contents in diagnostics. */
@@ -17,14 +16,7 @@ final class JwtPemKeys {
     private JwtPemKeys() {}
 
     static RSAPublicKey publicKey(String path) {
-        try {
-            var key = (RSAPublicKey) KeyFactory.getInstance("RSA")
-                    .generatePublic(new X509EncodedKeySpec(read(path, "PUBLIC KEY")));
-            requireSize(key.getModulus().bitLength());
-            return key;
-        } catch (Exception exception) {
-            throw new IllegalArgumentException("Invalid JWT RSA public key configuration");
-        }
+        return com.popeye.auth.RsaPublicKeys.read(path);
     }
 
     static RSAPrivateKey privateKey(String path) {

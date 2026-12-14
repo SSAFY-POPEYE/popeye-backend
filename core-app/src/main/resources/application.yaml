@@ -20,6 +20,8 @@ springdoc:
 
 popeye:
   auth:
+    cors:
+      allowed-origins: "${AUTH_CORS_ALLOWED_ORIGINS:}"
     private-key-path: "${JWT_PRIVATE_KEY_PATH:}"
     public-key-path: "${JWT_PUBLIC_KEY_PATH:}"
     # Required deployment inputs: production lifetime and capacity remain undecided.
