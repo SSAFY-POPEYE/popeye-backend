@@ -29,4 +29,12 @@ class OpenApiConfig {
                 .pathsToMatch("/popups", "/popups/{popupId}")
                 .build();
     }
+
+    @Bean
+    GroupedOpenApi commonApiGroup() {
+        return GroupedOpenApi.builder()
+                .group("common")
+                .pathsToMatch("/server-time")
+                .build();
+    }
 }
