@@ -34,7 +34,7 @@ public class PopupDetailService {
     public Optional<PopupDetailResponse> findDetail(long popupId) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         return popupRepository.findPublicDetail(popupId, now)
-                .map(popup -> toResponse(popup, popupRepository.findSlots(popupId), now));
+                .map(popup -> toResponse(popup, popupRepository.findSlots(popupId, now), now));
     }
 
     private PopupDetailResponse toResponse(DetailRow popup, List<SlotRow> slots, Instant now) {
@@ -43,7 +43,7 @@ public class PopupDetailService {
                         slot.startsAt().atZone(SEOUL).toOffsetDateTime(),
                         slot.endsAt().atZone(SEOUL).toOffsetDateTime()))
                 .toList();
-        boolean hasAvailableSlot = slots.stream().anyMatch(slot -> slot.startsAt().isAfter(now) && slot.hasCapacity());
+        boolean hasAvailableSlot = slots.stream().anyMatch(SlotRow::available);
         return new PopupDetailResponse("POPUP_DETAIL", new Detail(Long.toString(popup.popupId()),
                 popup.name(), popup.location(), popup.description(), popup.startDate(),
                 popup.endsAt().minus(1, ChronoUnit.MICROS).atZone(SEOUL).toLocalDate(),

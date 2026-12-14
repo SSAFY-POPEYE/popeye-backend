@@ -291,6 +291,18 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         verifyNoInteractions(jdbc, redis);
     }
 
+    @Test
+    void timeSlotsDoNotAdvertiseARetryWhenEntryVerificationIsNotImplemented() throws Exception {
+        mvc.perform(get("/popups/12/time-slots")
+                        .header("Authorization", "Bearer " + issuer.issue(42))
+                        .header("X-Entry-Token", "entry-token"))
+                .andExpect(status().isNotImplemented())
+                .andExpect(jsonPath("$.code").value("NOT_IMPLEMENTED"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().doesNotExist("Retry-After"));
+        verifyNoInteractions(jdbc, redis);
+    }
+
     private static String expiredToken() {
         var claims = claims();
         claims.put("iat", NOW.minusSeconds(300).getEpochSecond());
@@ -317,7 +329,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     static class ProbeController {
         final AtomicInteger calls = new AtomicInteger();
         @GetMapping({"/members/me/reservations", "/reservations/{id}", "/host/popups", "/host/popups/{id}",
-                "/popups/{id}/time-slots", "/__authentication_probe/unclassified"})
+                "/__authentication_probe/unclassified"})
         Map<String, Object> get(@AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);
         }

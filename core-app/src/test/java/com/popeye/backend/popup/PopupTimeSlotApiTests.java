@@ -3,11 +3,17 @@ package com.popeye.backend.popup;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
 
 import com.popeye.backend.reservation.EntryAccessVerifier;
-import com.popeye.backend.reservation.EntryAccessVerifier.Status;
+import com.popeye.backend.reservation.EntryAccessVerifier.Granted;
+import com.popeye.backend.reservation.EntryAccessVerifier.Rejection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -44,6 +50,8 @@ class PopupTimeSlotApiTests {
     private static final String PATH = "/popups/{popupId}/time-slots";
     private static final String ENTRY_HEADER = "X-Entry-Token";
     private static final String TOKEN = "issued-entry-token";
+    private static final Granted ENTRY_BEFORE_TIMER = new Granted(
+            UUID.fromString("ae1140c4-aebe-4201-b7d3-543adcab4b76"), Optional.empty());
 
     @TestBean(name = "applicationClock", methodName = "fixedClock", enforceOverride = true)
     private Clock applicationClock;
@@ -96,7 +104,7 @@ class PopupTimeSlotApiTests {
         insertSlot(43003, 3600, 10, 3);
         insertSlot(43005, 0, 10, 0);
         insertSlot(43006, 25200, 10, 0);
-        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(Status.ALLOWED);
+        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(ENTRY_BEFORE_TIMER);
 
         mvc.perform(authenticatedGet(POPUP_ID).header(ENTRY_HEADER, TOKEN))
                 .andExpect(status().isOk())
@@ -126,7 +134,7 @@ class PopupTimeSlotApiTests {
     void returnsConflictWhenEveryEligibleSlotIsSoldOut() throws Exception {
         insertSlot(43003, 3600, 2, 2);
         insertSlot(43004, 7200, 3, 3);
-        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(Status.ALLOWED);
+        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(ENTRY_BEFORE_TIMER);
 
         mvc.perform(authenticatedGet(POPUP_ID).header(ENTRY_HEADER, TOKEN))
                 .andExpect(status().isConflict())
@@ -135,19 +143,45 @@ class PopupTimeSlotApiTests {
                 .andExpect(jsonPath("$.fieldErrors").isEmpty());
     }
 
-    @Test
-    void returnsAnEmptyListWhenNoEligibleSlotExists() throws Exception {
-        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(Status.ALLOWED);
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0, 25200})
+    void allPopupApisReportSoldOutWithoutAnEligibleSlot(Long startOffset) throws Exception {
+        if (startOffset != null) {
+            insertSlot(43003, startOffset, 10, 0);
+        }
+        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(ENTRY_BEFORE_TIMER);
 
+        expectPublicBookingStatus("SOLD_OUT");
+        mvc.perform(authenticatedGet(POPUP_ID).header(ENTRY_HEADER, TOKEN))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("POPUP_SOLD_OUT"));
+    }
+
+    @Test
+    void allPopupApisAllowASlotEndingExactlyAtOperationEnd() throws Exception {
+        insertSlot(43003, 21600, 10, 3);
+        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(ENTRY_BEFORE_TIMER);
+
+        expectPublicBookingStatus("OPEN");
         mvc.perform(authenticatedGet(POPUP_ID).header(ENTRY_HEADER, TOKEN))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.timeSlots").isEmpty());
+                .andExpect(jsonPath("$.data.timeSlots[0].remainingCapacity").value(7));
+    }
+
+    private void expectPublicBookingStatus(String expected) throws Exception {
+        mvc.perform(get("/popups"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.popupId == '43002')].status").value(contains(expected)));
+        mvc.perform(get("/popups/{popupId}", POPUP_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(expected));
     }
 
     @Test
     void returnsNotFoundForAMissingPopup() throws Exception {
         long missing = POPUP_ID + 100;
-        when(entryAccess.verify(memberId, missing, TOKEN, NOW)).thenReturn(Status.ALLOWED);
+        when(entryAccess.verify(memberId, missing, TOKEN, NOW)).thenReturn(ENTRY_BEFORE_TIMER);
 
         mvc.perform(authenticatedGet(missing).header(ENTRY_HEADER, TOKEN))
                 .andExpect(status().isNotFound())
@@ -175,7 +209,7 @@ class PopupTimeSlotApiTests {
 
     @Test
     void distinguishesExpiredEntryFromAnEntryForAnotherMemberOrPopup() throws Exception {
-        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(Status.NOT_ENTERED, Status.ENTRY_EXPIRED);
+        when(entryAccess.verify(memberId, POPUP_ID, TOKEN, NOW)).thenReturn(Rejection.NOT_ENTERED, Rejection.ENTRY_EXPIRED);
 
         mvc.perform(authenticatedGet(POPUP_ID).header(ENTRY_HEADER, TOKEN))
                 .andExpect(status().isForbidden())
@@ -203,8 +237,10 @@ class PopupTimeSlotApiTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.parameters[?(@.name == 'X-Entry-Token')].required")
                         .value(contains(true)))
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.security[0].api11Bearer").exists())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.responses['409']").exists());
+                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.responses['501']").exists());
     }
 
     private MockHttpServletRequestBuilder authenticatedGet(Object popupId) {

@@ -27,7 +27,7 @@ public class PopupTimeSlotService {
     @Transactional(readOnly = true)
     public Optional<Data> findBookableSlots(long popupId, Instant observedAt) {
         return popups.findPublicDetail(popupId, observedAt).map(popup -> {
-            var slots = popups.findBookableSlots(popupId, observedAt, popup.endsAt()).stream()
+            var slots = popups.findBookableSlots(popupId, observedAt).stream()
                     .map(slot -> new TimeSlot(Long.toString(slot.slotId()), SEOUL_TIME.format(slot.startsAt()),
                             SEOUL_TIME.format(slot.endsAt()), slot.remainingCapacity(),
                             slot.remainingCapacity() == 0 ? Status.SOLD_OUT : Status.AVAILABLE))

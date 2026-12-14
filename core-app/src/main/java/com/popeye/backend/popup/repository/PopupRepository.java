@@ -19,6 +19,14 @@ public class PopupRepository {
             p.visibility = 'ENABLED' AND p.operation_ends_at > :now
             """;
 
+    // Use epoch microseconds to compare the slot TIMESTAMP with the UTC popup DATETIME.
+    private static final String ELIGIBLE_SLOT = """
+            UNIX_TIMESTAMP(s.starts_at) > :nowEpoch
+            AND UNIX_TIMESTAMP(s.ends_at) * 1000000
+                <= TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', p.operation_ends_at)
+            """;
+    private static final String HAS_CAPACITY = "s.booked_count < s.capacity";
+
     private final JdbcClient jdbc;
 
     public PopupRepository(JdbcClient jdbc) {
@@ -45,14 +53,14 @@ public class PopupRepository {
                        EXISTS (
                            SELECT 1 FROM popup_slots s
                            WHERE s.popup_id = p.id
-                             AND UNIX_TIMESTAMP(s.starts_at) > :nowEpoch
-                             AND s.booked_count < s.capacity
+                             AND (%s)
+                             AND %s
                        ) AS has_available_slot
                 FROM popups p
                 WHERE %s
                 ORDER BY p.booking_opens_at ASC, p.id ASC
                 LIMIT :size OFFSET :offset
-                """.formatted(VISIBLE_POPUP))
+                """.formatted(ELIGIBLE_SLOT, HAS_CAPACITY, VISIBLE_POPUP))
                 .param("now", LocalDateTime.ofInstant(now, ZoneOffset.UTC))
                 .param("nowEpoch", nowEpoch)
                 .param("size", size)
@@ -85,35 +93,35 @@ public class PopupRepository {
                 .optional();
     }
 
-    public List<SlotRow> findSlots(long popupId) {
+    public List<SlotRow> findSlots(long popupId, Instant now) {
         return jdbc.sql("""
                 SELECT s.id, UNIX_TIMESTAMP(s.starts_at) AS starts_at_epoch,
-                       UNIX_TIMESTAMP(s.ends_at) AS ends_at_epoch, s.booked_count < s.capacity AS has_capacity
+                       UNIX_TIMESTAMP(s.ends_at) AS ends_at_epoch, ((%s) AND %s) AS available
                 FROM popup_slots s
+                JOIN popups p ON p.id = s.popup_id
                 WHERE s.popup_id = :popupId
                 ORDER BY s.starts_at, s.id
-                """)
+                """.formatted(ELIGIBLE_SLOT, HAS_CAPACITY))
                 .param("popupId", popupId)
+                .param("nowEpoch", epochSeconds(now))
                 .query((row, rowNumber) -> new SlotRow(row.getLong("id"),
                         fromEpochSeconds(row.getBigDecimal("starts_at_epoch")),
-                        fromEpochSeconds(row.getBigDecimal("ends_at_epoch")), row.getBoolean("has_capacity")))
+                        fromEpochSeconds(row.getBigDecimal("ends_at_epoch")), row.getBoolean("available")))
                 .list();
     }
 
-
-    public List<BookableSlotRow> findBookableSlots(long popupId, Instant now, Instant operationEndsAt) {
+    public List<BookableSlotRow> findBookableSlots(long popupId, Instant now) {
         return jdbc.sql("""
                 SELECT s.id, UNIX_TIMESTAMP(s.starts_at) AS starts_at_epoch,
                        UNIX_TIMESTAMP(s.ends_at) AS ends_at_epoch, s.capacity - s.booked_count AS remaining_capacity
                 FROM popup_slots s
+                JOIN popups p ON p.id = s.popup_id
                 WHERE s.popup_id = :popupId
-                  AND UNIX_TIMESTAMP(s.starts_at) > :nowEpoch
-                  AND UNIX_TIMESTAMP(s.ends_at) <= :operationEndEpoch
+                  AND (%s)
                 ORDER BY s.starts_at, s.id
-                """)
+                """.formatted(ELIGIBLE_SLOT))
                 .param("popupId", popupId)
                 .param("nowEpoch", epochSeconds(now))
-                .param("operationEndEpoch", epochSeconds(operationEndsAt))
                 .query((row, rowNumber) -> new BookableSlotRow(row.getLong("id"),
                         fromEpochSeconds(row.getBigDecimal("starts_at_epoch")),
                         fromEpochSeconds(row.getBigDecimal("ends_at_epoch")), row.getInt("remaining_capacity")))
@@ -133,7 +141,7 @@ public class PopupRepository {
     public record DetailRow(long popupId, String name, String location, String description, LocalDate startDate,
                             Instant endsAt, Instant opensAt, int maxCompanions) {}
 
-    public record SlotRow(long slotId, Instant startsAt, Instant endsAt, boolean hasCapacity) {}
+    public record SlotRow(long slotId, Instant startsAt, Instant endsAt, boolean available) {}
 
     public record PopupRow(long popupId, String name, String location, LocalDate startDate, Instant endsAt,
                            Instant opensAt, boolean hasAvailableSlot) {}
