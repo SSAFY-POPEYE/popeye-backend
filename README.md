@@ -114,6 +114,45 @@ API-12 예약 확정(`POST /popups/{popupId}/reservations`)은 Swagger `reservat
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.
 
+### API-13·14 예약 조회 연동
+
+[Swagger UI](http://localhost:8080/swagger-ui.html)의 `reservation` 그룹에서 **Authorize**를 눌러 로그인 응답의 `accessToken`을 입력합니다. 두 GET은 `Authorization: Bearer <accessToken>`만 사용합니다. [예약 OpenAPI JSON](http://localhost:8080/v3/api-docs/reservation)
+
+| API | 경로 | 성공 |
+| --- | --- | --- |
+| API-13 | `GET /reservations/{reservationId}` | `200 RESERVATION_DETAIL` |
+| API-14 | `GET /members/me/reservations?page=0&size=20` | `200 MY_RESERVATION_LIST` |
+
+API-14는 0부터 시작하며 기본 크기는 20, 허용 범위는 1~100입니다. 확정 시각 내림차순으로 조회하고 시각이 같으면 예약 ID 내림차순입니다. 목록 항목은 상세 응답의 `data`와 같은 구조입니다. ID는 문자열이고 시각은 서울 오프셋을 포함합니다. 팝업이 숨겨지거나 운영이 종료되어도 확정 예약은 조회됩니다.
+
+예약이 없는 회원의 첫 페이지는 아래와 같습니다. 마지막 페이지를 넘겨도 `items`가 비고 `hasNext`가 `false`이며 전체 건수와 전체 페이지 수는 그대로 반환됩니다.
+
+```json
+{"code":"MY_RESERVATION_LIST","data":{"items":[],"page":0,"size":20,"totalElements":0,"totalPages":0,"hasNext":false}}
+```
+
+다른 회원의 예약과 없는 예약은 모두 `404 RESERVATION_NOT_FOUND`입니다. 잘못된 예약 ID나 페이지 값의 경우 `400 VALIDATION_FAILED`의 `fieldErrors`에서 입력 필드를 확인합니다. JWT 누락·만료·검증 실패 시 `401 UNAUTHORIZED`를 반환합니다.
+
+#### 테스트 예약으로 호출하기
+
+1. 로컬 테스트 DB에 연결한 앱에서 `POST /auth/signup`으로 `reservation-owner@example.test`와 `reservation-viewer@example.test` 두 테스트 계정을 만든 뒤 각각 로그인합니다.
+2. 같은 테스트 DB(MySQL)에 [예약 조회 시드](scripts/seed-reservation-queries.sql)를 한 번 실행합니다. 아래는 DB가 `popeye-reservation-local` Compose 프로젝트에 있는 경우입니다. 시드가 출력한 `reservationId`를 사용합니다.
+
+```bash
+docker compose -p popeye-reservation-local exec -T mysql \
+  sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --default-character-set=utf8mb4 -u "$MYSQL_USER" "$MYSQL_DATABASE"' \
+  < scripts/seed-reservation-queries.sql
+```
+
+3. 각 자리표시자에 두 계정의 액세스 토큰과 시드가 출력한 ID를 넣습니다. 처음 두 요청은 예약 한 건을 돌려줍니다. 마지막 두 요청은 각각 `404 RESERVATION_NOT_FOUND`와 `200` 빈 목록을 돌려줍니다.
+
+```bash
+curl -i -H "Authorization: Bearer $OWNER_TOKEN" "http://localhost:8080/reservations/$RESERVATION_ID"
+curl -i -H "Authorization: Bearer $OWNER_TOKEN" 'http://localhost:8080/members/me/reservations?page=0&size=20'
+curl -i -H "Authorization: Bearer $VIEWER_TOKEN" "http://localhost:8080/reservations/$RESERVATION_ID"
+curl -i -H "Authorization: Bearer $VIEWER_TOKEN" 'http://localhost:8080/members/me/reservations'
+```
+
 ## 기술 구성
 
 로그인 JWT를 다른 API에서 사용하는 방법과 앱별 보호 경로·CORS 설정은 [JWT HTTP 인증](docs/jwt-http-authentication.md)을 참고합니다. `auth-common` 라이브러리를 두 앱이 공유하며, queue-app도 실행 전에 `JWT_PUBLIC_KEY_PATH`가 필요합니다. 최신 main의 Swagger 그룹과 문서화 범위는 유지합니다.
