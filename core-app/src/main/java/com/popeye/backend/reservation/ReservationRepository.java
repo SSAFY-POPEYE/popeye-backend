@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,6 +40,21 @@ class ReservationRepository {
         return jdbc.sql(DETAILS + "WHERE r.id = :reservationId AND r.user_id = :memberId")
                 .param("reservationId", reservationId).param("memberId", memberId)
                 .query(ReservationRepository::mapDetails).optional();
+    }
+
+    long countOwned(long memberId) {
+        return jdbc.sql("SELECT COUNT(*) FROM reservations WHERE user_id = :memberId")
+                .param("memberId", memberId).query(Long.class).single();
+    }
+
+    List<ReservationRow> findOwnedPage(long memberId, int size, long offset) {
+        return jdbc.sql(DETAILS + """
+                WHERE r.user_id = :memberId
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT :size OFFSET :offset
+                """)
+                .param("memberId", memberId).param("size", size).param("offset", offset)
+                .query(ReservationRepository::mapDetails).list();
     }
 
     boolean lockMember(long memberId) {

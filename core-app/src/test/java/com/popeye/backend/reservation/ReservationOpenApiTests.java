@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -21,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReservationOpenApiTests {
 
     private static final String DETAIL = "$.paths['/reservations/{reservationId}'].get";
+    private static final String LIST = "$.paths['/members/me/reservations'].get";
 
     @Autowired MockMvc mvc;
     @MockitoBean JdbcClient jdbc;
@@ -44,6 +46,28 @@ class ReservationOpenApiTests {
                 .andExpect(jsonPath(DETAIL + ".responses['404'].content['application/json'].example.code")
                         .value("RESERVATION_NOT_FOUND"))
                 .andExpect(jsonPath("$.paths['/popups']").doesNotExist());
+    }
+
+    @Test
+    void documentsListPaginationAuthenticationAndExamples() throws Exception {
+        // When / Then
+        mvc.perform(get("/v3/api-docs/reservation"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(LIST + ".security[0].bearerAuth").isArray())
+                .andExpect(jsonPath(LIST + ".parameters[*].name")
+                        .value(containsInAnyOrder("page", "size")))
+                .andExpect(jsonPath(LIST + ".responses['200'].content['application/json']"
+                        + ".examples.normalPage.value.code").value("MY_RESERVATION_LIST"))
+                .andExpect(jsonPath(LIST + ".responses['200'].content['application/json']"
+                        + ".examples.emptyPage.value.code").value("MY_RESERVATION_LIST"))
+                .andExpect(jsonPath(LIST + ".responses['200'].content['application/json']"
+                        + ".examples.normalPage.value.data.items[0].reservationId").value("42030"))
+                .andExpect(jsonPath(LIST + ".responses['200'].content['application/json']"
+                        + ".examples.emptyPage.value.data.items").isEmpty())
+                .andExpect(jsonPath(LIST + ".responses['400'].content['application/json'].example.code")
+                        .value("VALIDATION_FAILED"))
+                .andExpect(jsonPath(LIST + ".responses['401'].content['application/json'].example.code")
+                        .value("UNAUTHORIZED"));
     }
 
     @Test

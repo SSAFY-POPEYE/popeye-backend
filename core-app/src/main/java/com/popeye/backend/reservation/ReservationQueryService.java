@@ -3,6 +3,7 @@ package com.popeye.backend.reservation;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 
 import com.popeye.backend.reservation.ReservationRepository.ReservationRow;
@@ -24,6 +25,18 @@ class ReservationQueryService {
     @Transactional(readOnly = true)
     Optional<ReservationDetailResponse> findDetail(long reservationId, long memberId) {
         return reservations.findOwned(reservationId, memberId).map(row -> ReservationDetailResponse.of(toSummary(row)));
+    }
+
+    @Transactional(readOnly = true)
+    MemberReservationListResponse findPage(long memberId, int page, int size) {
+        long totalElements = reservations.countOwned(memberId);
+        long totalPages = Math.ceilDiv(totalElements, size);
+        List<ReservationSummary> items = page >= totalPages ? List.of()
+                : reservations.findOwnedPage(memberId, size, (long) page * size).stream()
+                        .map(ReservationQueryService::toSummary).toList();
+        return new MemberReservationListResponse(MemberReservationListResponse.CODE,
+                new MemberReservationListResponse.Data(items, page, size, totalElements, totalPages,
+                        (long) page + 1 < totalPages));
     }
 
     private static ReservationSummary toSummary(ReservationRow row) {
