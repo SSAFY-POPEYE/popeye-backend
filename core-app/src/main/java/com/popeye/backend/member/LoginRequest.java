@@ -14,10 +14,11 @@ record LoginRequest(
         @Email(message = "이메일 형식을 확인해 주세요.")
         @Size(max = 254, message = "이메일은 254자 이하여야 합니다.")
         @JsonDeserialize(using = LoginStringDeserializer.class) String email,
-        @Schema(description = "공백뿐인 값은 거절. 원문으로 대조하며 가입용 길이·문자 규칙은 재적용하지 않음",
+        @Schema(description = "공백뿐인 값과 UTF-8 72바이트 초과는 거절. 원문으로 bcrypt 대조하며 가입용 길이·문자 규칙은 재적용하지 않음",
                 example = "Example!123", format = "password", accessMode = Schema.AccessMode.WRITE_ONLY,
                 requiredMode = Schema.RequiredMode.REQUIRED)
         @NotBlank(message = "비밀번호를 입력해 주세요.")
+        @Utf8ByteLength(max = 72, message = "비밀번호는 UTF-8 기준 72바이트 이하여야 합니다.")
         @JsonDeserialize(using = LoginStringDeserializer.class) String password) {
     LoginRequest {
         email = email == null ? null : email.strip();

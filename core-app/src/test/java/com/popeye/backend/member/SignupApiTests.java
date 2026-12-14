@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,8 +11,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -196,7 +193,7 @@ class SignupApiTests {
     }
 
     @Test
-    void storesSaltedPbkdf2Sha256HashesThatCanVerifyTheOriginalPassword() throws Exception {
+    void storesBcrypt2bCost10HashesWithIndependentRandomSalts() throws Exception {
         // Given
         var hashes = new ArrayList<String>();
         // When
@@ -213,22 +210,9 @@ class SignupApiTests {
         for (String encoded : hashes) {
             assertFalse(encoded.contains(PASSWORD));
             assertTrue(encoded.length() <= 255);
-            String[] parts = encoded.split("\\$");
-            assertEquals(4, parts.length);
-            assertEquals("pbkdf2-sha256", parts[0]);
-            int iterations = Integer.parseInt(parts[1]);
-            assertTrue(iterations >= 600_000);
-            byte[] salt = Base64.getDecoder().decode(parts[2]);
-            byte[] expected = Base64.getDecoder().decode(parts[3]);
-            assertTrue(salt.length >= 16);
-            assertEquals(32, expected.length);
-            var specification = new PBEKeySpec(PASSWORD.toCharArray(), salt, iterations, 256);
-            try {
-                assertArrayEquals(expected, SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                        .generateSecret(specification).getEncoded());
-            } finally {
-                specification.clearPassword();
-            }
+            assertTrue(encoded.matches("\\$2b\\$10\\$[./A-Za-z0-9]{53}"));
+            assertEquals(60, encoded.length());
+            assertTrue(BcryptTestPasswords.ENCODER.matches(PASSWORD, encoded));
         }
     }
 

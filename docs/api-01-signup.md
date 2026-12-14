@@ -62,14 +62,14 @@ JSON 역직렬화는 첫 타입 오류에서 중단되므로 이후 필드 오�
 
 ## 비밀번호 저장
 
-JDK의 `PBKDF2WithHmacSHA256`을 사용한다. 계정마다 무작위 16바이트 salt, 반복 600,000회, 256비트 결과를 생성하며 평문은 저장·응답하지 않는다. 추가 라이브러리는 필요하지 않다.
+Spring Security의 `BCryptPasswordEncoder`를 `$2B`, cost `10`으로 사용한다. 계정마다 무작위 salt를 생성하며 평문은 저장·응답하지 않는다. 회원가입의 ASCII 8~16자 정책은 유지한다.
 
-`users.password_hash` 저장 형식은 다음과 같다. 로그인(API-02) 구현 시 이 형식을 읽어 같은 파라미터로 검증해야 한다.
+`users.password_hash`에는 다음 형식의 raw bcrypt 해시 60자를 저장한다. `{bcrypt}` 접두사는 붙이지 않는다. 로그인(API-02)은 동일한 형식과 cost를 검증한다.
 
 ```text
-pbkdf2-sha256$600000$<Base64 salt>$<Base64 hash>
+$2b$10$<salt와 해시 53자>
 ```
 
-기존 스키마를 사용하므로 DB 마이그레이션과 신규 환경변수는 없다. 배포는 기존 핵심 앱 JAR를 교체한다. 되돌릴 때 이전 JAR로 복구할 수 있고, 생성한 회원 데이터는 유지된다.
+기존 계정이 없다는 이슈 #41의 전제로 PBKDF2 호환 검증·이관·로그인 시 재해시는 제공하지 않는다. 기존 스키마의 길이 안에 저장되므로 DB 마이그레이션과 신규 환경변수는 없다. 기존 개발 데이터는 자동으로 삭제하지 않는다. 배포·복구의 해시 호환 제약은 [bcrypt 전환](bcrypt-password-hash.md)을 참고한다.
 
 검증 실행 기록과 테스트 파일 해시는 [PR #10](https://github.com/SSAFY-POPEYE/popeye-backend/pull/10)의 테스트 항목에서 관리한다.
