@@ -47,6 +47,24 @@ class ReservationOpenApiTests {
     }
 
     @Test
+    void documentsTheMyReservationListInTheReservationGroup() throws Exception {
+        // When / Then
+        String list = "$.paths['/members/me/reservations'].get";
+        mvc.perform(get("/v3/api-docs/reservation"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(list + ".security[0].bearerAuth").isArray())
+                .andExpect(jsonPath(list + ".parameters[?(@.name == 'page')].schema.default").value(hasItem(0)))
+                .andExpect(jsonPath(list + ".parameters[?(@.name == 'size')].schema.default").value(hasItem(20)))
+                .andExpect(jsonPath(list + ".responses['200'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/MyReservationListResponse"))
+                .andExpect(jsonPath(list + ".responses['200'].headers['Cache-Control'].schema.example")
+                        .value("no-store"))
+                .andExpect(jsonPath(list + ".responses['400'].headers['Cache-Control'].schema.example")
+                        .value("no-store"))
+                .andExpect(jsonPath(list + ".responses['401']").exists());
+    }
+
+    @Test
     void listsTheReservationGroupInSwaggerUi() throws Exception {
         // When / Then
         mvc.perform(get("/v3/api-docs/swagger-config"))

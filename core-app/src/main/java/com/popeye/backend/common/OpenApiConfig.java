@@ -42,7 +42,7 @@ class OpenApiConfig {
     GroupedOpenApi reservationApiGroup() {
         return GroupedOpenApi.builder()
                 .group("reservation")
-                .pathsToMatch("/reservations/{reservationId}")
+                .pathsToMatch("/reservations/{reservationId}", "/members/me/reservations")
                 .build();
     }
 

@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,6 +38,27 @@ public class ReservationRepository {
                 .param("memberId", memberId)
                 .query((row, rowNumber) -> toRow(row))
                 .optional();
+    }
+
+    public long countOwned(long memberId) {
+        return jdbc.sql("SELECT COUNT(*) FROM reservations r WHERE r.user_id = :memberId")
+                .param("memberId", memberId)
+                .query(Long.class)
+                .single();
+    }
+
+    /** Newest first; equal creation times fall back to the higher reservation ID. */
+    public List<ReservationRow> findOwnedPage(long memberId, int size, long offset) {
+        return jdbc.sql(RESERVATION_COLUMNS + """
+                WHERE r.user_id = :memberId
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT :size OFFSET :offset
+                """)
+                .param("memberId", memberId)
+                .param("size", size)
+                .param("offset", offset)
+                .query((row, rowNumber) -> toRow(row))
+                .list();
     }
 
     private static ReservationRow toRow(ResultSet row) throws SQLException {
