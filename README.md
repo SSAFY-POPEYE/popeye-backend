@@ -91,6 +91,8 @@ API-03은 `visibility = 'ENABLED'`이고 `operation_ends_at`이 조회 시각보
 
 `popup` 그룹에서는 API-03 팝업 목록(`GET /popups`)의 페이지네이션, 예약 상태, 빈 페이지와 입력 오류 예시를 확인할 수 있습니다. `Try it out`으로 인증 없이 조회할 수 있습니다. 명세는 [popup OpenAPI JSON](http://localhost:8080/v3/api-docs/popup)에서도 제공합니다.
 
+API-04 팝업 상세는 같은 그룹의 `GET /popups/{popupId}`에서 확인합니다. 공개 상태이며 운영 종료 전인 팝업의 기본 정보와 회차를 반환합니다. 잘못된 ID는 `400 VALIDATION_FAILED`, 존재하지 않거나 숨김·운영 종료 상태인 팝업은 `404 POPUP_NOT_FOUND`입니다. 상세 응답은 `Cache-Control: no-store`로 제공합니다.
+
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`와 `popup` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.

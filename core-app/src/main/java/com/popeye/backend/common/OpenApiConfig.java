@@ -26,7 +26,7 @@ class OpenApiConfig {
     GroupedOpenApi popupApiGroup() {
         return GroupedOpenApi.builder()
                 .group("popup")
-                .pathsToMatch("/popups")
+                .pathsToMatch("/popups", "/popups/{popupId}")
                 .build();
     }
 }
