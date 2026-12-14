@@ -100,13 +100,17 @@ API-03 목록과 API-04 상세는 `visibility = 'ENABLED'`이고 `operation_ends
 
 API-04 팝업 상세는 같은 그룹의 `GET /popups/{popupId}`에서 확인합니다. 공개 상태이며 운영 종료 전인 팝업의 기본 정보와 회차를 반환합니다. 잘못된 ID는 `400 VALIDATION_FAILED`, 존재하지 않거나 숨김·운영 종료 상태인 팝업은 `404 POPUP_NOT_FOUND`입니다. 상세 응답은 `Cache-Control: no-store`로 제공합니다.
 
-API-11 회차 잔여석 조회(`GET /popups/{popupId}/time-slots`)는 동일한 `popup` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`이 필요합니다. 조회 가능한 회차가 없으면 빈 배열을, 조회 가능한 회차가 있고 전부 매진이면 `409 POPUP_SOLD_OUT`을 반환합니다. 시작 시각에 도달한 회차와 팝업 운영 종료 이후에 끝나는 회차는 제외합니다.
+API-11 회차 잔여석 조회(`GET /popups/{popupId}/time-slots`)는 동일한 `popup` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`이 필요합니다. 조회 가능한 회차가 없거나 조회 대상 회차가 전부 매진이면 `409 POPUP_SOLD_OUT`을 반환합니다. API-03·04의 예약 상태와 API-11은 현재 시각 이후에 시작하고 팝업 운영 종료 시각까지 끝나는 회차를 예약 대상으로 봅니다.
 
-API-11은 JWT 인증이 제공하는 회원 Principal과 API-09·10이 제공할 `EntryAccessVerifier`에 의존합니다. 입장 토큰 검증기를 연결하기 전에는 인증 및 헤더 확인을 통과한 요청에 `503 SERVICE_BUSY`를 반환합니다.
+API-11은 JWT 인증이 제공하는 회원 Principal과 API-09·10이 제공할 `EntryAccessVerifier`에 의존합니다. 입장 토큰 검증기를 연결하기 전에는 인증 및 헤더 확인을 통과한 요청에 `501 NOT_IMPLEMENTED`를 반환합니다. 검증 성공 결과에는 번호표 ID와 예약 타이머가 시작된 경우의 만료 시각이 포함됩니다.
+
+API-12 예약 확정(`POST /popups/{popupId}/reservations`)은 Swagger `reservation` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`, UUID 형식의 `Idempotency-Key`, 문자열 `slotId`가 필요합니다. 신규 예약은 예약 쓰기 메서드의 `SERIALIZABLE` 트랜잭션에서 회차를 잠가 예약 건수 증가와 예약 저장을 함께 커밋합니다. 최초 확정은 `201`, 이미 확정된 본인 예약은 `200`입니다.
+
+입장 검증기 연결 전 신규 예약은 `501 NOT_IMPLEMENTED`를 반환합니다. 기존 예약으로 처리된 새 요청 키는 Flyway V7의 `reservation_request_aliases`에 기록합니다. 이 키로 경로나 회차를 변경해 다시 제출하면 `409 IDEMPOTENCY_KEY_REUSED`를 반환합니다. DB 잠금 충돌로 롤백한 요청은 `503 SERVICE_BUSY`를 반환하며, 서버는 자동으로 재실행하지 않습니다.
 
 `common` 그룹에서 API-05 서버 시각(`GET /server-time`)을 인증 없이 조회할 수 있습니다. 응답 시각은 서울 오프셋의 ISO 8601 문자열로 밀리초까지 표시되며, `Cache-Control: no-store`를 사용합니다. [common OpenAPI JSON](http://localhost:8080/v3/api-docs/common)에서 응답 예시와 헤더를 확인할 수 있습니다.
 
-문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `common` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
+문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.
 

@@ -1,11 +1,12 @@
 package com.popeye.backend.popup.controller;
 
-import java.security.Principal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 
+import com.popeye.auth.MemberPrincipal;
+import com.popeye.backend.common.OpenApiConfig;
 import com.popeye.backend.popup.dto.PopupTimeSlotsResponse;
 import com.popeye.backend.popup.dto.PopupTimeSlotsResponse.Status;
 import com.popeye.backend.popup.dto.PopupValidationError;
@@ -15,13 +16,11 @@ import com.popeye.backend.reservation.EntryAccessVerifier;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
-import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -30,12 +29,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@SecurityScheme(name = "api11Bearer", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 class PopupTimeSlotController {
 
     private static final String ENTRY_TOKEN = "X-Entry-Token";
@@ -54,7 +53,7 @@ class PopupTimeSlotController {
     @GetMapping(value = "/popups/{popupId}/time-slots", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "getPopupTimeSlots", summary = "API-11 시간대와 남은 자리 조회",
             description = "입장한 회원의 회차별 잔여 예약 건수를 조회합니다. 응답은 캐시하지 않습니다.",
-            security = @SecurityRequirement(name = "api11Bearer"),
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH),
             parameters = @Parameter(name = ENTRY_TOKEN, in = ParameterIn.HEADER, required = true,
                     description = "해당 팝업의 본인 입장 토큰", schema = @Schema(type = "string")))
     @ApiResponse(responseCode = "200", description = "조회 성공",
@@ -71,16 +70,11 @@ class PopupTimeSlotController {
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
     @ApiResponse(responseCode = "409", description = "POPUP_SOLD_OUT",
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
-    @ApiResponse(responseCode = "503", description = "SERVICE_BUSY",
+    @ApiResponse(responseCode = "501", description = "NOT_IMPLEMENTED — 입장 토큰 검증 연동 전",
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
-    ResponseEntity<?> getPopupTimeSlots(@PathVariable String popupId, Principal principal, HttpServletRequest request) {
-        long memberId = principal == null ? 0 : positiveId(principal.getName());
-        if (memberId == 0) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
-                    .cacheControl(CacheControl.noStore())
-                    .body(new PopupValidationError("UNAUTHORIZED", "로그인이 필요해요.", List.of()));
-        }
+    ResponseEntity<?> getPopupTimeSlots(@PathVariable String popupId,
+                                        @AuthenticationPrincipal MemberPrincipal member,
+                                        HttpServletRequest request) {
         long id = positiveId(popupId);
         if (id == 0) {
             return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
@@ -94,14 +88,14 @@ class PopupTimeSlotController {
         }
         var verifier = entryAccess.getIfAvailable();
         if (verifier == null) {
-            return error(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_BUSY", "잠시 후 다시 시도해 주세요.");
+            return error(HttpStatus.NOT_IMPLEMENTED, "NOT_IMPLEMENTED", "아직 예약 시간대를 조회할 수 없어요.");
         }
 
         var observedAt = clock.instant();
-        return switch (verifier.verify(memberId, id, tokens.getFirst(), observedAt)) {
-            case NOT_ENTERED -> error(HttpStatus.FORBIDDEN, "NOT_ENTERED", "해당 팝업에 입장해 주세요.");
-            case ENTRY_EXPIRED -> error(HttpStatus.FORBIDDEN, "ENTRY_EXPIRED", "예약 가능 시간이 지났어요.");
-            case ALLOWED -> findTimeSlots(id, observedAt);
+        return switch (verifier.verify(member.memberId(), id, tokens.getFirst(), observedAt)) {
+            case EntryAccessVerifier.Rejection.NOT_ENTERED -> error(HttpStatus.FORBIDDEN, "NOT_ENTERED", "해당 팝업에 입장해 주세요.");
+            case EntryAccessVerifier.Rejection.ENTRY_EXPIRED -> error(HttpStatus.FORBIDDEN, "ENTRY_EXPIRED", "예약 가능 시간이 지났어요.");
+            case EntryAccessVerifier.Granted ignored -> findTimeSlots(id, observedAt);
         };
     }
 
@@ -111,8 +105,8 @@ class PopupTimeSlotController {
             return error(HttpStatus.NOT_FOUND, "POPUP_NOT_FOUND", "찾을 수 없는 팝업이에요.");
         }
         var data = result.get();
-        if (!data.timeSlots().isEmpty() && data.timeSlots().stream().allMatch(slot -> slot.status() == Status.SOLD_OUT)) {
-            return error(HttpStatus.CONFLICT, "POPUP_SOLD_OUT", "모든 시간대가 마감됐어요.");
+        if (data.timeSlots().stream().noneMatch(slot -> slot.status() == Status.AVAILABLE)) {
+            return error(HttpStatus.CONFLICT, "POPUP_SOLD_OUT", "예약할 수 있는 시간대가 없어요.");
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new PopupTimeSlotsResponse("TIME_SLOT_LIST", data));
