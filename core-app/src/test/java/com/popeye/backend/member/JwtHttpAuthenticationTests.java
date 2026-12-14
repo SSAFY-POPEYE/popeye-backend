@@ -2,7 +2,6 @@ package com.popeye.backend.member;
 
 import java.security.Principal;
 import java.sql.ResultSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,7 +30,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.bind.annotation.*;
-import com.popeye.backend.popup.dto.PopupPageResponse;
+import com.popeye.backend.popup.service.PopupDetailService;
 import com.popeye.backend.popup.service.PopupListService;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,6 +54,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @MockitoBean JdbcClient jdbc;
     @MockitoBean PasswordHash passwords;
     @MockitoBean PopupListService popups;
+    @MockitoBean PopupDetailService popupDetail;
     @MockitoBean org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory redis;
     @TestBean(name = "applicationClock") java.time.Clock applicationClock;
     static java.time.Clock applicationClock() { return CLOCK; }
@@ -65,9 +65,9 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     }
 
     @BeforeEach
-    void preparePublicList() {
+    void resetProbeAndPrepareMissingDetail() {
         probe.calls.set(0);
-        when(popups.findPage(anyInt(), anyInt())).thenReturn(new PopupPageResponse(List.of(), 0, 20, 0));
+        when(popupDetail.findDetail(anyLong())).thenReturn(Optional.empty());
         clearInvocations(redis);
     }
 
@@ -201,7 +201,8 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         if (!kind.equals("absent")) request.header("Authorization", "Bearer " +
                 (kind.equals("invalid") ? "invalid" : expiredToken()));
         // When / Then
-        mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
+        mvc.perform(request).andExpect(status().isOk());
+        verify(popups).findPage(anyInt(), anyInt());
     }
 
     @ParameterizedTest @ValueSource(strings = {"/auth/login", "/auth/signup"})
@@ -213,11 +214,18 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         verifyNoInteractions(jdbc);
     }
 
-    @ParameterizedTest @ValueSource(strings = {"/popups/12", "/server-time"})
-    void publicDetailAndTimeIgnoreInvalidJwt(String path) throws Exception {
-        // Given / When / Then: these endpoints are probes for future public route policies.
+    static Stream<Arguments> publicDetailAndTimeRoutes() {
+        return Stream.of(Arguments.of("/popups/12", 404), Arguments.of("/server-time", 200));
+    }
+
+    @ParameterizedTest @MethodSource("publicDetailAndTimeRoutes")
+    void publicDetailAndTimeIgnoreInvalidJwt(String path, int expectedStatus) throws Exception {
+        // Given / When / Then: exercise actual public controllers; a missing detail stays 404, not 401.
         mvc.perform(get(path).header("Authorization", "Bearer invalid"))
-                .andExpect(status().isOk());
+                .andExpect(status().is(expectedStatus));
+        if (path.equals("/popups/12")) {
+            verify(popupDetail).findDetail(12L);
+        }
         verifyNoInteractions(jdbc, redis);
     }
 
@@ -308,8 +316,6 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @RestController
     static class ProbeController {
         final AtomicInteger calls = new AtomicInteger();
-        @GetMapping({"/popups/{id}", "/server-time"})
-        Map<String, Object> publicProbe() { return Map.of("public", true); }
         @GetMapping({"/members/me/reservations", "/reservations/{id}", "/host/popups", "/host/popups/{id}",
                 "/popups/{id}/time-slots", "/__authentication_probe/unclassified"})
         Map<String, Object> get(@AuthenticationPrincipal Object identity, Principal principal) {
