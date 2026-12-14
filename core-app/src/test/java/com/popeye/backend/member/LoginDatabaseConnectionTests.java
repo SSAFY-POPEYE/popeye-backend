@@ -22,10 +22,10 @@ class LoginDatabaseConnectionTests extends LoginContractSupport {
     @MockitoSpyBean PasswordHash passwords;
 
     @Test
-    void actualPoolHasNoBorrowedConnectionDuringPbkdf2Verification() throws Exception {
+    void actualPoolHasNoBorrowedConnectionDuringPasswordVerification() throws Exception {
         // Given
         String email = "api02-pool-" + UUID.randomUUID() + "@example.test";
-        String stored = passwords.encode("Example!123");
+        String stored = BcryptTestPasswords.encode("Example!123");
         jdbc.sql("""
                 INSERT INTO users (email, password_hash, name, birth_date, gender, phone)
                 VALUES (?, ?, 'Pool Test', '2000-01-01', 'UNDISCLOSED', '01012345678')

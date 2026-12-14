@@ -1,5 +1,7 @@
 # API-02 로그인 확정 요구사항 테스트
 
+> 이 문서는 API-02 최초 테스트 작성·실행 이력이다. 이후 이슈 #41에서 비밀번호 정책과 제공 테스트가 bcrypt cost 10·UTF-8 72바이트 제한으로 변경됐다. 현재 계약과 추가 테스트 목록은 [bcrypt 전환](bcrypt-password-hash.md)을 참고한다. 아래 PBKDF2 실행 기록은 당시 결과로 보존한다.
+
 - 요구사항: API-02 / FN-02 / UC-02
 - 이슈: https://github.com/SSAFY-POPEYE/popeye-backend/issues/15
 - 브랜치: `test/15-login-api`

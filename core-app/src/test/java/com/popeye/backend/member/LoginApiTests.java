@@ -1,11 +1,8 @@
 package com.popeye.backend.member;
 
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -185,7 +182,7 @@ class LoginApiTests extends LoginContractSupport {
     }
 
     @ParameterizedTest @ValueSource(strings = {"x", "12345678901234567", "한글", "ab\tcd", " padded "})
-    void verifiesNonblankLegacyPasswordWithoutApplyingSignupRules(String password) throws Exception {
+    void verifiesNonblankBcryptPasswordWithoutApplyingSignupRules(String password) throws Exception {
         // Given
         jdbc.sql("UPDATE users SET password_hash = ? WHERE id = ?")
                 .param(fixturePasswordHash(password)).param(memberId).update();
@@ -246,18 +243,6 @@ class LoginApiTests extends LoginContractSupport {
     }
 
     private static String fixturePasswordHash(String password) {
-        // Reproduce the approved API-01 storage contract without calling signup implementation.
-        byte[] salt = new byte[16];
-        for (int i = 0; i < salt.length; i++) salt[i] = (byte) (i + 1);
-        var spec = new PBEKeySpec(password.toCharArray(), salt, 600_000, 256);
-        try {
-            byte[] hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
-            return "pbkdf2-sha256$600000$" + Base64.getEncoder().encodeToString(salt)
-                    + "$" + Base64.getEncoder().encodeToString(hash);
-        } catch (java.security.GeneralSecurityException exception) {
-            throw new IllegalStateException("Cannot prepare test password fixture", exception);
-        } finally {
-            spec.clearPassword();
-        }
+        return BcryptTestPasswords.encode(password);
     }
 }

@@ -42,7 +42,7 @@ class LoginController {
 
     @PostMapping("/auth/login")
     @Operation(operationId = "login", summary = "API-02 로그인",
-            description = "이메일과 기존 PBKDF2 비밀번호를 확인하고 RS256 JWT를 발급합니다. "
+            description = "이메일과 bcrypt cost 10 비밀번호를 확인하고 RS256 JWT를 발급합니다. "
                     + "성공한 반복 요청은 매번 새 토큰을 받습니다. "
                     + "인스턴스별 처리 한도를 넘으면 대기 없이 503을 반환합니다. "
                     + "실제 JWT 유효기간과 운영 처리 한도는 미정이며 외부 설정으로 공급합니다.")
