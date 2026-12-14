@@ -21,4 +21,12 @@ class OpenApiConfig {
                 .pathsToMatch("/auth/signup", "/auth/login")
                 .build();
     }
+
+    @Bean
+    GroupedOpenApi popupApiGroup() {
+        return GroupedOpenApi.builder()
+                .group("popup")
+                .pathsToMatch("/popups")
+                .build();
+    }
 }
