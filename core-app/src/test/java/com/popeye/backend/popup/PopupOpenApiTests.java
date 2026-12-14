@@ -1,0 +1,86 @@
+package com.popeye.backend.popup;
+
+import java.util.List;
+
+import com.popeye.backend.popup.dto.PopupPageResponse;
+import com.popeye.backend.popup.service.PopupListService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties = {
+    "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
+            + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration",
+    "popeye.popups.pagination.default-page=0",
+    "popeye.popups.pagination.default-size=20",
+    "popeye.popups.pagination.max-size=100"
+})
+@AutoConfigureMockMvc
+class PopupOpenApiTests {
+
+    @Autowired MockMvc mvc;
+    @MockitoBean JdbcClient jdbc;
+    @MockitoBean PopupListService popupList;
+
+    @Test
+    void documentsPaginationResponseSchemasAndExamples() throws Exception {
+        mvc.perform(get("/v3/api-docs/popup"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/popups'].get.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/popups'].get.parameters[?(@.name == 'page')].schema.default")
+                        .value(containsInAnyOrder(0)))
+                .andExpect(jsonPath("$.paths['/popups'].get.parameters[?(@.name == 'size')].schema.default")
+                        .value(containsInAnyOrder(20)))
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/PopupPageResponse"))
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
+                        + ".examples.emptyPage.value.content").isEmpty())
+                .andExpect(jsonPath("$.components.schemas.PopupSummaryResponse.properties.status.enum")
+                        .value(containsInAnyOrder("SCHEDULED", "OPEN", "SOLD_OUT")))
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['400'].content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/PopupValidationError"))
+                .andExpect(jsonPath("$.paths['/popups'].get.responses['400'].content['application/json']"
+                        + ".examples.invalidPage.value.fieldErrors[0].field").value("page"));
+    }
+
+    @Test
+    void exposesBothGroupsInSwaggerUi() throws Exception {
+        mvc.perform(get("/v3/api-docs/swagger-config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.urls[*].name").value(containsInAnyOrder("auth", "popup")));
+
+        mvc.perform(get("/v3/api-docs/auth"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/auth/signup'].post").exists())
+                .andExpect(jsonPath("$.paths['/auth/login'].post").exists())
+                .andExpect(jsonPath("$.paths['/popups']").doesNotExist());
+    }
+
+    @Test
+    void returnsDocumentedResponsesWithoutAuthentication() throws Exception {
+        when(popupList.findPage(10000, 20)).thenReturn(new PopupPageResponse(List.of(), 10000, 20, 23));
+
+        mvc.perform(get("/popups").param("page", "10000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.page").value(10000))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalPages").value(23));
+
+        mvc.perform(get("/popups").param("page", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("page"))
+                .andExpect(jsonPath("$.fieldErrors[0].reason").value("0 이상의 정수를 입력해 주세요."));
+    }
+}
