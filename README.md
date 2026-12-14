@@ -100,6 +100,10 @@ API-03 목록과 API-04 상세는 `visibility = 'ENABLED'`이고 `operation_ends
 
 API-04 팝업 상세는 같은 그룹의 `GET /popups/{popupId}`에서 확인합니다. 공개 상태이며 운영 종료 전인 팝업의 기본 정보와 회차를 반환합니다. 잘못된 ID는 `400 VALIDATION_FAILED`, 존재하지 않거나 숨김·운영 종료 상태인 팝업은 `404 POPUP_NOT_FOUND`입니다. 상세 응답은 `Cache-Control: no-store`로 제공합니다.
 
+API-11 회차 잔여석 조회(`GET /popups/{popupId}/time-slots`)는 동일한 `popup` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`이 필요합니다. 조회 가능한 회차가 없으면 빈 배열을, 조회 가능한 회차가 있고 전부 매진이면 `409 POPUP_SOLD_OUT`을 반환합니다. 시작 시각에 도달한 회차와 팝업 운영 종료 이후에 끝나는 회차는 제외합니다.
+
+API-11은 JWT 인증이 제공하는 회원 Principal과 API-09·10이 제공할 `EntryAccessVerifier`에 의존합니다. 입장 토큰 검증기를 연결하기 전에는 인증 및 헤더 확인을 통과한 요청에 `503 SERVICE_BUSY`를 반환합니다.
+
 `common` 그룹에서 API-05 서버 시각(`GET /server-time`)을 인증 없이 조회할 수 있습니다. 응답 시각은 서울 오프셋의 ISO 8601 문자열로 밀리초까지 표시되며, `Cache-Control: no-store`를 사용합니다. [common OpenAPI JSON](http://localhost:8080/v3/api-docs/common)에서 응답 예시와 헤더를 확인할 수 있습니다.
 
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `common` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
