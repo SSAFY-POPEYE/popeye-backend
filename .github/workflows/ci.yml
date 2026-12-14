@@ -32,7 +32,10 @@ jobs:
         run: bash scripts/ci/prepare_auth_test_env.sh
 
       - name: 테스트용 MySQL과 Redis 시작
-        run: docker compose up -d --wait --wait-timeout 120 mysql redis
+        run: |
+          docker compose up -d --wait --wait-timeout 120 mysql redis
+          # API-15 injects a slot failure with a temporary trigger in this disposable test DB.
+          docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root -e "SET GLOBAL log_bin_trust_function_creators = 1"'
 
       - name: 빌드 및 테스트
         run: ./gradlew build

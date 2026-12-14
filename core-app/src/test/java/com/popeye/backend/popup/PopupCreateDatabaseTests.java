@@ -1,0 +1,283 @@
+package com.popeye.backend.popup;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MvcResult;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** Disposable MySQL schema only. No test transaction: requests really commit on independent connections.
+ * The runner disposes the whole schema after the suite, including future idempotency records.
+ * Unique members isolate every test; no implementation-specific idempotency table is assumed. */
+@SpringBootTest(properties = "management.health.redis.enabled=false")
+@AutoConfigureMockMvc
+class PopupCreateDatabaseTests extends PopupCreateContractSupport {
+    @Autowired JdbcClient jdbc;
+    long owner;
+    final List<Long> members = new ArrayList<>();
+
+    @BeforeEach void insertOwner() { owner = member(); }
+
+    long member() {
+        String email = "api15-" + UUID.randomUUID() + "@example.test";
+        jdbc.sql("INSERT INTO users (email,password_hash,name,birth_date,gender,phone) "
+                + "VALUES (?,'test-fixture','API15 Member','2000-01-01','UNDISCLOSED','01000000000')").param(email).update();
+        long id = jdbc.sql("SELECT id FROM users WHERE email=?").param(email).query(Long.class).single();
+        members.add(id);
+        return id;
+    }
+
+    @AfterEach void cleanCommittedFixtures() {
+        // Requests commit on independent connections. Remove only this test's members and popups
+        // so public-list regression tests do not inherit these future operating dates.
+        for (long id : members) {
+            jdbc.sql("DELETE s FROM popup_slots s JOIN popups p ON p.id=s.popup_id WHERE p.owner_id=?").param(id).update();
+            jdbc.sql("DELETE FROM popups WHERE owner_id=?").param(id).update();
+            jdbc.sql("DELETE FROM users WHERE id=?").param(id).update();
+        }
+        members.clear();
+    }
+
+    long count(long user) {
+        return jdbc.sql("SELECT COUNT(*) FROM popups WHERE owner_id=?").param(user).query(Long.class).single();
+    }
+
+    long slotCount(long user) {
+        return jdbc.sql("SELECT COUNT(*) FROM popup_slots s JOIN popups p ON p.id=s.popup_id WHERE p.owner_id=?")
+                .param(user).query(Long.class).single();
+    }
+
+    String id(MvcResult result) throws Exception {
+        var json = JSON.readTree(result.getResponse().getContentAsString());
+        assertEquals(1, json.size(), "Creation response contains popupId only");
+        assertTrue(json.get("popupId").isString());
+        String value = json.get("popupId").asString();
+        assertTrue(value.matches("[1-9][0-9]*"));
+        return value;
+    }
+
+    String first(String key, Map<String, Object> body) throws Exception {
+        return id(create(owner, key, body).andExpect(status().isCreated()).andReturn());
+    }
+
+    @Test void storesOwnerDefaultsUtcTimesAndAppearsInPublicQueries() throws Exception {
+        // Given
+        var body = validBody();
+        body.put("name", "  Summer Popup  "); body.put("location", "  Seoul  ");
+        Collections.reverse(slots(body));
+        // When
+        String popupId = first(UUID.randomUUID().toString(), body);
+        long key = Long.parseLong(popupId);
+        // Then
+        var popup = jdbc.sql("SELECT owner_id,name,location,description,visibility FROM popups WHERE id=?")
+                .param(key).query().singleRow();
+        assertEquals(owner, ((Number) popup.get("owner_id")).longValue());
+        assertEquals("Summer Popup", popup.get("name")); assertEquals("Seoul", popup.get("location"));
+        assertEquals(body.get("description"), popup.get("description")); assertEquals("ENABLED", popup.get("visibility"));
+        assertEquals(LocalDateTime.parse("2030-06-04T15:00:00"),
+                jdbc.sql("SELECT operation_ends_at FROM popups WHERE id=?").param(key).query(LocalDateTime.class).single());
+        assertEquals(java.time.Instant.parse("2030-06-02T00:00:00Z").getEpochSecond(),
+                jdbc.sql("SELECT UNIX_TIMESTAMP(booking_opens_at) FROM popups WHERE id=?")
+                .param(key).query(Long.class).single());
+        assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+        assertEquals(0L, jdbc.sql("SELECT SUM(booked_count) FROM popup_slots WHERE popup_id=?")
+                .param(key).query(Long.class).single());
+        assertEquals(List.of(50, 10), jdbc.sql("SELECT capacity FROM popup_slots WHERE popup_id=? ORDER BY starts_at")
+                .param(key).query(Integer.class).list());
+        mvc.perform(get("/popups/{id}", popupId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.popupId").value(popupId)).andExpect(jsonPath("$.data.location").value("Seoul"))
+                .andExpect(jsonPath("$.data.operationStartDate").value("2030-06-03"))
+                .andExpect(jsonPath("$.data.operationEndDate").value("2030-06-04"))
+                .andExpect(jsonPath("$.data.bookingOpensAt").value("2030-06-02T09:00:00+09:00"))
+                .andExpect(jsonPath("$.data.description").value(body.get("description")))
+                .andExpect(jsonPath("$.data.maxCompanions").value(2))
+                .andExpect(jsonPath("$.data.status").value("UPCOMING"))
+                .andExpect(jsonPath("$.data.timeSlots[0].startsAt").value("2030-06-03T10:00:00+09:00"))
+                .andExpect(jsonPath("$.data.timeSlots[1].endsAt").value("2030-06-04T11:00:00+09:00"));
+        // Do not assume a particular global page position: other tests may have committed fixtures.
+        boolean found = false;
+        long maxPages = Math.ceilDiv(jdbc.sql("SELECT COUNT(*) FROM popups").query(Long.class).single(), 100);
+        for (int page = 0; page < maxPages; page++) {
+            var response = mvc.perform(get("/popups").param("page", Integer.toString(page)).param("size", "100"))
+                    .andExpect(status().isOk()).andReturn();
+            var data = JSON.readTree(response.getResponse().getContentAsString()).get("data");
+            for (var item : data.get("items")) if (popupId.equals(item.get("popupId").asString())) found = true;
+            if (found || !data.get("hasNext").asBoolean()) break;
+        }
+        assertTrue(found);
+    }
+
+    @Test void acceptsUpperBoundsSingleDayAndUnsortedAdjacentSlots() throws Exception {
+        // Given
+        var body = validBody(); body.put("name", "x".repeat(200)); body.put("location", "x".repeat(255));
+        body.put("description", "x".repeat(10000)); body.put("maxCompanions", 10);
+        body.put("operationEndDate", "2030-06-03");
+        body.put("timeSlots", List.of(slot("2030-06-03T11:00:00+09:00", "2030-06-03T12:00:00+09:00", 10000),
+                slot("2030-06-03T10:00:00+09:00", "2030-06-03T11:00:00+09:00", 1)));
+        // When / Then
+        first(UUID.randomUUID().toString(), body);
+        assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+    }
+
+    @Test void acceptsExactly500NonoverlappingSlotsAndZeroCompanions() throws Exception {
+        // Given
+        var body = validBody(); body.put("maxCompanions", 0);
+        var start = java.time.OffsetDateTime.parse("2030-06-03T00:00:00+09:00");
+        var times = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < 500; i++) times.add(slot(start.plusMinutes(i).toString(), start.plusMinutes(i+1).toString(), 1));
+        body.put("timeSlots", times);
+        // When / Then
+        first(UUID.randomUUID().toString(), body); assertEquals(500, slotCount(owner));
+    }
+
+    @Test void acceptsOneSlotAndEquivalentUtcOffsets() throws Exception {
+        // Given
+        var body = validBody(); body.put("operationEndDate", "2030-06-03");
+        body.put("bookingOpensAt", "2030-06-02T00:00:00Z");
+        body.put("timeSlots", List.of(slot("2030-06-03T01:00:00Z", "2030-06-03T02:00:00Z", 1)));
+        // When / Then
+        String popupId = first(UUID.randomUUID().toString(), body);
+        mvc.perform(get("/popups/{id}", popupId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.timeSlots[0].startsAt").value("2030-06-03T10:00:00+09:00"));
+        assertEquals(1, slotCount(owner));
+    }
+
+    @Test void sameKeyReplays200WithoutDuplicatePopupOrSlots() throws Exception {
+        // Given
+        String key = UUID.randomUUID().toString(); var body = validBody(); String popupId = first(key, body);
+        // When / Then
+        assertEquals(popupId, id(create(owner, key, body).andExpect(status().isOk()).andReturn()));
+        assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+    }
+
+    @Test void successfulReplaySurvivesBookingAndOperatingEndTimes() throws Exception {
+        // Given
+        String key = UUID.randomUUID().toString(); var body = validBody(); String popupId = first(key, body);
+        // When: fresh valid JWT, same body, five days later (no sleep).
+        TEST_CLOCK.set(NOW.plusSeconds(5 * 86400));
+        // Then
+        assertEquals(popupId, id(create(owner, key, body).andExpect(status().isOk()).andReturn()));
+        assertEquals(1, count(owner));
+    }
+
+    @Test void changedBodyForSameKeyConflictsWithoutChangingOriginal() throws Exception {
+        // Given
+        String key = UUID.randomUUID().toString(); var body = validBody(); String popupId = first(key, body);
+        body.put("name", "Different Popup");
+        // When / Then
+        create(owner, key, body).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+        assertEquals("Summer Popup", jdbc.sql("SELECT name FROM popups WHERE id=?")
+                .param(Long.parseLong(popupId)).query(String.class).single());
+        assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+    }
+
+    @Test void differentMembersMayUseSameKeyIndependently() throws Exception {
+        // Given
+        String key = UUID.randomUUID().toString(); long other = member();
+        // When
+        String one = first(key, validBody());
+        String two = id(create(other, key, validBody()).andExpect(status().isCreated()).andReturn());
+        // Then
+        assertNotEquals(one, two); assertEquals(1, count(owner)); assertEquals(1, count(other));
+    }
+
+    @Test void differentKeysAllowSeparateIdenticalPopups() throws Exception {
+        // Given / When
+        String one = first(UUID.randomUUID().toString(), validBody());
+        String two = first(UUID.randomUUID().toString(), validBody());
+        // Then
+        assertNotEquals(one, two); assertEquals(2, count(owner)); assertEquals(4, slotCount(owner));
+    }
+
+    @Test void simultaneousSameKeyRequestsCommitExactlyOneSet() throws Exception {
+        // Given
+        String key = UUID.randomUUID().toString(); var body = validBody();
+        // When
+        var results = simultaneous(Collections.nCopies(6, () -> create(owner, key, body).andReturn()));
+        // Then
+        var ids = new HashSet<String>(); int created = 0;
+        for (var result : results) {
+            int actual = result.getResponse().getStatus();
+            assertTrue(actual == 201 || actual == 200, "Completed replay actual status=" + actual);
+            if (actual == 201) created++;
+            ids.add(id(result));
+        }
+        assertEquals(1, created); assertEquals(1, ids.size()); assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+    }
+
+    @Test void simultaneousDifferentBodiesHaveOneWinnerAndOneConflict() throws Exception {
+        // Given
+        String key = UUID.randomUUID().toString(); var one = validBody(); var two = validBody(); two.put("name", "Other");
+        // When
+        var results = simultaneous(List.of(() -> create(owner, key, one).andReturn(), () -> create(owner, key, two).andReturn()));
+        // Then
+        assertEquals(List.of(201,409), results.stream().map(r -> r.getResponse().getStatus()).sorted().toList());
+        var conflict = results.stream().filter(r -> r.getResponse().getStatus() == 409).findFirst().orElseThrow();
+        assertEquals("IDEMPOTENCY_KEY_CONFLICT", JSON.readTree(conflict.getResponse().getContentAsString()).get("code").asString());
+        assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+    }
+
+    @Test void invalidRequestPersistsNothingAndDoesNotConsumeKey() throws Exception {
+        // Given
+        String key = UUID.randomUUID().toString(); var body = validBody(); slots(body).get(1).put("capacity", 0);
+        // When / Then
+        create(owner, key, body).andExpect(status().isBadRequest());
+        assertEquals(0, count(owner)); assertEquals(0, slotCount(owner));
+        first(key, validBody()); assertEquals(1, count(owner));
+    }
+
+    @Test void slotFailureRollsBackPopupAndIdempotencyAndAllowsSameKeyRetry() throws Exception {
+        // Given: fail second slot at the actual DB boundary, even though its input is valid.
+        String key = UUID.randomUUID().toString(); var body = validBody(); slots(body).get(1).put("capacity", 7777);
+        String trigger = "api15_fail_" + UUID.randomUUID().toString().replace("-", "");
+        jdbc.sql("CREATE TRIGGER " + trigger + " BEFORE INSERT ON popup_slots FOR EACH ROW "
+                + "BEGIN IF NEW.capacity=7777 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='API15 injected failure'; END IF; END").update();
+        try {
+            // When
+            boolean failed = false;
+            try { failed = create(owner, key, body).andReturn().getResponse().getStatus() >= 500; }
+            catch (jakarta.servlet.ServletException exception) {
+                for (Throwable cause=exception; cause!=null; cause=cause.getCause())
+                    if (cause.getMessage()!=null && cause.getMessage().contains("API15 injected failure")) failed=true;
+            }
+            // Then: route absence/validation failures do not count as injected DB failure.
+            assertTrue(failed, "The injected SQL failure must actually be reached");
+            assertEquals(0, count(owner)); assertEquals(0, slotCount(owner));
+        } finally { jdbc.sql("DROP TRIGGER " + trigger).update(); }
+        first(key, body); assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+    }
+
+    static List<MvcResult> simultaneous(List<Callable<MvcResult>> tasks) throws Exception {
+        var ready = new CountDownLatch(tasks.size()); var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(tasks.size())) {
+            var futures = tasks.stream().map(task -> pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) throw new AssertionError("Concurrent start timed out");
+                return task.call();
+            })).toList();
+            try { assertTrue(ready.await(10, TimeUnit.SECONDS)); } finally { start.countDown(); }
+            var results = new ArrayList<MvcResult>();
+            for (var future : futures) results.add(future.get(20, TimeUnit.SECONDS));
+            return results;
+        }
+    }
+}
