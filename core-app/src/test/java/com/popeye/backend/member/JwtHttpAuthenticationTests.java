@@ -310,7 +310,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         final AtomicInteger calls = new AtomicInteger();
         @GetMapping({"/popups/{id}", "/server-time"})
         Map<String, Object> publicProbe() { return Map.of("public", true); }
-        @GetMapping({"/members/me/reservations", "/reservations/{id}", "/host/popups", "/host/popups/{id}",
+        @GetMapping({"/members/me/reservations", "/host/popups", "/host/popups/{id}",
                 "/popups/{id}/time-slots", "/__authentication_probe/unclassified"})
         Map<String, Object> get(@AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);
