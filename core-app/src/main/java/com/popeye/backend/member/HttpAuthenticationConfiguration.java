@@ -1,0 +1,39 @@
+package com.popeye.backend.member;
+
+import com.popeye.auth.JwtHttpSecurity;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@EnableWebSecurity
+class HttpAuthenticationConfiguration {
+    @Bean
+    SecurityFilterChain coreAuthentication(HttpSecurity http, AccessTokenVerifier verifier,
+            @Value("${popeye.auth.cors.allowed-origins:}") String allowedOrigins) throws Exception {
+        var paths = PathPatternRequestMatcher.withDefaults();
+        var publicRoutes = new OrRequestMatcher(
+                paths.matcher(HttpMethod.POST, "/auth/signup"), paths.matcher(HttpMethod.POST, "/auth/login"),
+                paths.matcher(HttpMethod.GET, "/popups"), paths.matcher(HttpMethod.GET, "/popups/{id}"),
+                paths.matcher(HttpMethod.GET, "/server-time"),
+                // Preserve current documentation and health access; deployment exposure is separate.
+                paths.matcher(HttpMethod.GET, "/swagger-ui.html"), paths.matcher(HttpMethod.GET, "/swagger-ui/**"),
+                paths.matcher(HttpMethod.GET, "/v3/api-docs/**"),
+                paths.matcher(HttpMethod.GET, "/actuator/health"), paths.matcher(HttpMethod.GET, "/actuator/health/**"));
+        var protectedRoutes = new OrRequestMatcher(
+                paths.matcher(HttpMethod.GET, "/members/me/reservations"), paths.matcher(HttpMethod.GET, "/reservations/{id}"),
+                paths.matcher(HttpMethod.GET, "/host/popups"), paths.matcher(HttpMethod.POST, "/host/popups"),
+                paths.matcher(HttpMethod.GET, "/host/popups/{id}"),
+                paths.matcher(HttpMethod.GET, "/popups/{id}/time-slots"),
+                paths.matcher(HttpMethod.POST, "/popups/{id}/reservations"));
+        return JwtHttpSecurity.build(http, verifier, allowedOrigins, publicRoutes, protectedRoutes);
+    }
+}

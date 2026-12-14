@@ -4,3 +4,9 @@ spring:
 
 server:
   port: "${QUEUE_SERVER_PORT:8081}"
+
+popeye:
+  auth:
+    public-key-path: "${JWT_PUBLIC_KEY_PATH:}"
+    cors:
+      allowed-origins: "${AUTH_CORS_ALLOWED_ORIGINS:}"
