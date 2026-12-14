@@ -20,10 +20,25 @@ class ReservationRepository {
             UNIX_TIMESTAMP(r.created_at) AS created_at_epoch
             """;
 
+    private static final String DETAILS = """
+            SELECT %s, p.name, p.location, p.max_companions,
+                   UNIX_TIMESTAMP(s.starts_at) AS starts_at_epoch,
+                   UNIX_TIMESTAMP(s.ends_at) AS ends_at_epoch
+            FROM reservations r
+            JOIN popups p ON p.id = r.popup_id
+            JOIN popup_slots s ON s.popup_id = r.popup_id AND s.id = r.slot_id
+            """.formatted(COLUMNS);
+
     private final JdbcClient jdbc;
 
     ReservationRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    Optional<ReservationRow> findOwned(long reservationId, long memberId) {
+        return jdbc.sql(DETAILS + "WHERE r.id = :reservationId AND r.user_id = :memberId")
+                .param("reservationId", reservationId).param("memberId", memberId)
+                .query(ReservationRepository::mapDetails).optional();
     }
 
     boolean lockMember(long memberId) {
@@ -86,12 +101,24 @@ class ReservationRepository {
         return new Booking(keyHolder.getKey().longValue(), number, command.popupId(), command.slotId(), createdAt);
     }
 
+    private static ReservationRow mapDetails(ResultSet row, int index) throws SQLException {
+        return new ReservationRow(map(row, index), row.getString("name"), row.getString("location"),
+                row.getInt("max_companions"), fromEpochSeconds(row.getBigDecimal("starts_at_epoch")),
+                fromEpochSeconds(row.getBigDecimal("ends_at_epoch")));
+    }
+
     private static Booking map(ResultSet row, int index) throws SQLException {
-        Instant createdAt = Instant.EPOCH.plus(
-                row.getBigDecimal("created_at_epoch").movePointRight(6).longValueExact(), ChronoUnit.MICROS);
+        Instant createdAt = fromEpochSeconds(row.getBigDecimal("created_at_epoch"));
         return new Booking(row.getLong("id"), row.getString("reservation_number"), row.getLong("popup_id"),
                 row.getLong("slot_id"), createdAt);
     }
+
+    private static Instant fromEpochSeconds(BigDecimal seconds) {
+        return Instant.EPOCH.plus(seconds.movePointRight(6).longValueExact(), ChronoUnit.MICROS);
+    }
+
+    record ReservationRow(Booking booking, String popupName, String location, int maxCompanions,
+                          Instant startsAt, Instant endsAt) {}
 
     record Booking(long id, String number, long popupId, long slotId, Instant createdAt) {}
 

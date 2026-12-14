@@ -46,7 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(JwtHttpAuthenticationTests.Probes.class)
 class JwtHttpAuthenticationTests extends LoginContractSupport {
     private static final String ORIGIN = "https://frontend.example.test";
-    private static final String PROTECTED = "/members/me/reservations";
+    private static final String PROTECTED = "/host/popups/12";
     private static final String MESSAGE = "로그인이 필요하거나 인증 정보가 유효하지 않습니다.";
     @Autowired MockMvc mvc;
     @Autowired AccessTokenIssuer issuer;
@@ -328,7 +328,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @RestController
     static class ProbeController {
         final AtomicInteger calls = new AtomicInteger();
-        @GetMapping({"/members/me/reservations", "/reservations/{id}", "/host/popups", "/host/popups/{id}",
+        @GetMapping({"/host/popups", "/host/popups/{id}",
                 "/__authentication_probe/unclassified"})
         Map<String, Object> get(@AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);
