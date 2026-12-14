@@ -19,11 +19,6 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableWebSecurity
 class HttpAuthenticationConfiguration {
-    @Bean("applicationClock")
-    Clock applicationClock() {
-        return Clock.systemUTC();
-    }
-
     @Bean
     JwtTokenVerifier accessTokenVerifier(@Qualifier("applicationClock") Clock clock,
             @Value("${popeye.auth.public-key-path}") String publicKeyPath) {
@@ -36,7 +31,6 @@ class HttpAuthenticationConfiguration {
         var paths = PathPatternRequestMatcher.withDefaults();
         var publicRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/popups/{id}/queue/status"),
-                paths.matcher(HttpMethod.GET, "/server-time"),
                 paths.matcher(HttpMethod.GET, "/actuator/health"), paths.matcher(HttpMethod.GET, "/actuator/health/**"));
         var protectedRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/popups/{id}/me"),

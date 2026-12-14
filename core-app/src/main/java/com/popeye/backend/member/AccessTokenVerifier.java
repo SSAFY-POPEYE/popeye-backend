@@ -17,6 +17,7 @@ class AccessTokenVerifier extends JwtTokenVerifier {
 
     @Override
     public MemberPrincipal verify(String encoded) {
+        // Existing immutable verifier tests require this method to be declared here.
         return super.verify(encoded);
     }
 }

@@ -23,6 +23,7 @@ public final class JwtHttpSecurity {
                 .map(String::strip).filter(origin -> !origin.isEmpty()).toList());
         cors.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Entry-Token"));
+        cors.setExposedHeaders(List.of("Retry-After"));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cors);
 
