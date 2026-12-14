@@ -1,0 +1,82 @@
+package com.popeye.backend.reservation;
+
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.popeye.backend.popup.repository.PopupRepository;
+import com.popeye.backend.popup.repository.PopupRepository.ReservationSlot;
+import com.popeye.backend.reservation.EntryAccessVerifier.Granted;
+import com.popeye.backend.reservation.ReservationService.Command;
+import com.popeye.backend.reservation.ReservationService.Failure;
+import com.popeye.backend.reservation.ReservationService.Outcome;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class ReservationWriter {
+
+    private final ReservationRepository reservations;
+    private final PopupRepository popups;
+    private final Clock clock;
+
+    ReservationWriter(ReservationRepository reservations, PopupRepository popups,
+                      @Qualifier("applicationClock") Clock clock) {
+        this.reservations = reservations;
+        this.popups = popups;
+        this.clock = clock;
+    }
+
+    @Transactional(isolation = Isolation.SERIALIZABLE, rollbackFor = Exception.class)
+    public Outcome confirm(Command command, Optional<Granted> grant) {
+        // Serialize requests for one member even when they select different slots.
+        if (!reservations.lockMember(command.memberId())) {
+            throw new Failure(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "로그인이 필요해요.");
+        }
+
+        // Acquire the slot lock before querying absent reservation keys under SERIALIZABLE.
+        var slot = grant.flatMap(ignored -> popups.lockReservationSlot(
+                command.popupId(), command.slotId(), command.receivedAt()));
+        var replay = reservations.findByKey(command.memberId(), command.key());
+        if (replay.isPresent()) {
+            return ReservationService.replay(command, replay.get());
+        }
+        var existing = reservations.findByPopup(command.memberId(), command.popupId());
+        if (existing.isPresent()) {
+            reservations.recordAlias(command.memberId(), command.key(), existing.get().id(), command.slotId());
+            return new Outcome(existing.get(), false);
+        }
+
+        var verified = grant.orElseThrow(Failure::notEntered);
+        checkSlot(command, slot);
+        popups.incrementBookingCount(command.popupId(), command.slotId());
+        var booking = reservations.insert(command, verified.ticketId(), reservationNumber(),
+                clock.instant().truncatedTo(ChronoUnit.MICROS));
+        return new Outcome(booking, true);
+    }
+
+    private void checkSlot(Command command, Optional<ReservationSlot> slot) {
+        if (slot.isEmpty()) {
+            if (popups.findPublicDetail(command.popupId(), command.receivedAt()).isEmpty()) {
+                throw new Failure(HttpStatus.NOT_FOUND, "POPUP_NOT_FOUND", "찾을 수 없는 팝업이에요.");
+            }
+            throw new Failure(HttpStatus.NOT_FOUND, "TIME_SLOT_NOT_FOUND", "찾을 수 없는 시간대예요.");
+        }
+        if (!slot.get().available()) {
+            if (!popups.hasReservableSlot(command.popupId(), command.receivedAt())) {
+                throw new Failure(HttpStatus.CONFLICT, "POPUP_SOLD_OUT", "예약할 수 있는 시간대가 없어요.");
+            }
+            throw new Failure(HttpStatus.CONFLICT, "SLOT_SOLD_OUT", "선택한 시간대가 마감됐어요.");
+        }
+    }
+
+    private static String reservationNumber() {
+        String random = UUID.randomUUID().toString().replace("-", "").substring(0, 24);
+        return "PE-" + random.toUpperCase(Locale.ROOT);
+    }
+}

@@ -333,7 +333,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         Map<String, Object> get(@AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);
         }
-        @PostMapping({"/host/popups", "/popups/{id}/reservations"})
+        @PostMapping("/host/popups")
         Map<String, Object> post(@RequestBody Map<String, Object> body,
                                 @AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);

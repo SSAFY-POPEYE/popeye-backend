@@ -128,6 +128,48 @@ public class PopupRepository {
                 .list();
     }
 
+
+    public Optional<ReservationSlot> lockReservationSlot(long popupId, long slotId, Instant now) {
+        return jdbc.sql("""
+                SELECT ((%s) AND %s) AS available
+                FROM popup_slots s
+                JOIN popups p ON p.id = s.popup_id
+                WHERE s.popup_id = :popupId AND s.id = :slotId AND %s
+                FOR UPDATE OF s FOR SHARE OF p
+                """.formatted(ELIGIBLE_SLOT, HAS_CAPACITY, VISIBLE_POPUP))
+                .param("popupId", popupId)
+                .param("slotId", slotId)
+                .param("nowEpoch", epochSeconds(now))
+                .param("now", LocalDateTime.ofInstant(now, ZoneOffset.UTC))
+                .query((row, index) -> new ReservationSlot(row.getBoolean("available"))).optional();
+    }
+
+    public boolean hasReservableSlot(long popupId, Instant now) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM popup_slots s
+                    JOIN popups p ON p.id = s.popup_id
+                    WHERE s.popup_id = :popupId AND (%s) AND %s
+                )
+                """.formatted(ELIGIBLE_SLOT, HAS_CAPACITY))
+                .param("popupId", popupId)
+                .param("nowEpoch", epochSeconds(now))
+                .query(Boolean.class).single();
+    }
+
+    public void incrementBookingCount(long popupId, long slotId) {
+        int updated = jdbc.sql("""
+                UPDATE popup_slots SET booked_count = booked_count + 1
+                WHERE popup_id = :popupId AND id = :slotId AND booked_count < capacity
+                """)
+                .param("popupId", popupId).param("slotId", slotId).update();
+        if (updated != 1) {
+            throw new IllegalStateException("The locked reservation slot could not be updated");
+        }
+    }
+
+    public record ReservationSlot(boolean available) {}
+
     private static BigDecimal epochSeconds(Instant instant) {
         return BigDecimal.valueOf(instant.getEpochSecond()).add(BigDecimal.valueOf(instant.getNano(), 9));
     }

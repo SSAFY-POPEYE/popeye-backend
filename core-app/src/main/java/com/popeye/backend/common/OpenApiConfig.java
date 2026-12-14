@@ -38,6 +38,14 @@ public class OpenApiConfig {
     }
 
     @Bean
+    GroupedOpenApi reservationApiGroup() {
+        return GroupedOpenApi.builder()
+                .group("reservation")
+                .pathsToMatch("/popups/{popupId}/reservations")
+                .build();
+    }
+
+    @Bean
     GroupedOpenApi commonApiGroup() {
         return GroupedOpenApi.builder()
                 .group("common")
