@@ -54,10 +54,10 @@ class PopupOpenApiTests {
     }
 
     @Test
-    void exposesBothGroupsInSwaggerUi() throws Exception {
+    void exposesApiGroupsInSwaggerUi() throws Exception {
         mvc.perform(get("/v3/api-docs/swagger-config"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.urls[*].name").value(containsInAnyOrder("auth", "popup")));
+                .andExpect(jsonPath("$.urls[*].name").value(containsInAnyOrder("auth", "popup", "common")));
 
         mvc.perform(get("/v3/api-docs/auth"))
                 .andExpect(status().isOk())
