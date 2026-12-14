@@ -31,7 +31,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.bind.annotation.*;
-import com.popeye.backend.popup.dto.PopupPageResponse;
+import com.popeye.backend.popup.dto.PopupListResponse;
 import com.popeye.backend.popup.service.PopupListService;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -67,7 +67,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @BeforeEach
     void preparePublicList() {
         probe.calls.set(0);
-        when(popups.findPage(anyInt(), anyInt())).thenReturn(new PopupPageResponse(List.of(), 0, 20, 0));
+        when(popups.findPage(anyInt(), anyInt())).thenReturn(PopupListResponse.of(new PopupListResponse.Data(List.of(), 0, 20, 0, 0, false)));
         clearInvocations(redis);
     }
 
@@ -201,7 +201,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         if (!kind.equals("absent")) request.header("Authorization", "Bearer " +
                 (kind.equals("invalid") ? "invalid" : expiredToken()));
         // When / Then
-        mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
+        mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
     }
 
     @ParameterizedTest @ValueSource(strings = {"/auth/login", "/auth/signup"})
