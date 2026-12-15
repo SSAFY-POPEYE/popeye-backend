@@ -76,6 +76,41 @@ public class PopupRepository {
                 .list();
     }
 
+    public long countOwned(long memberId) {
+        return jdbc.sql("SELECT COUNT(*) FROM popups WHERE owner_id = :memberId")
+                .param("memberId", memberId)
+                .query(Long.class)
+                .single();
+    }
+
+    public List<PopupRow> findOwned(long memberId, Instant now, int size, long offset) {
+        return jdbc.sql("""
+                SELECT p.id, p.name, p.location, p.operation_start_date, p.operation_ends_at,
+                       UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch,
+                       EXISTS (
+                           SELECT 1 FROM popup_slots s
+                           WHERE s.popup_id = p.id
+                             AND (%s)
+                             AND %s
+                       ) AS has_available_slot
+                FROM popups p
+                WHERE p.owner_id = :memberId
+                ORDER BY p.created_at DESC, p.id DESC
+                LIMIT :size OFFSET :offset
+                """.formatted(ELIGIBLE_SLOT, HAS_CAPACITY))
+                .param("memberId", memberId)
+                .param("nowEpoch", epochSeconds(now))
+                .param("size", size)
+                .param("offset", offset)
+                .query((row, rowNumber) -> new PopupRow(
+                        row.getLong("id"), row.getString("name"), row.getString("location"),
+                        row.getObject("operation_start_date", LocalDate.class),
+                        row.getObject("operation_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                        fromEpochSeconds(row.getBigDecimal("opens_at_epoch")),
+                        row.getBoolean("has_available_slot")))
+                .list();
+    }
+
     public Optional<DetailRow> findPublicDetail(long popupId, Instant now) {
         return jdbc.sql("""
                 SELECT p.id, p.name, p.location, p.description, p.operation_start_date, p.operation_ends_at,
