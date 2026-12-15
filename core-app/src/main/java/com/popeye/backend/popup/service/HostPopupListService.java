@@ -7,10 +7,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 import com.popeye.backend.popup.dto.HostPopupListResponse;
-import com.popeye.backend.popup.dto.PopupListResponse.Data;
-import com.popeye.backend.popup.dto.PopupListResponse.Item;
+import com.popeye.backend.popup.dto.HostPopupListResponse.Data;
+import com.popeye.backend.popup.dto.HostPopupListResponse.Item;
+import com.popeye.backend.popup.dto.HostPopupListResponse.Status;
 import com.popeye.backend.popup.repository.PopupRepository;
-import com.popeye.backend.popup.repository.PopupRepository.PopupRow;
+import com.popeye.backend.popup.repository.PopupRepository.OwnedPopupRow;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,10 +45,12 @@ public class HostPopupListService {
                 (long) page + 1 < totalPages));
     }
 
-    private Item toItem(PopupRow row, Instant now) {
+    private Item toItem(OwnedPopupRow row, Instant now) {
         return new Item(Long.toString(row.popupId()), row.name(), row.location(), row.startDate(),
                 row.endsAt().minus(1, ChronoUnit.MICROS).atZone(SEOUL).toLocalDate(),
                 row.opensAt().atZone(SEOUL).toOffsetDateTime(),
-                BookingStatusPolicy.of(row.opensAt(), row.hasAvailableSlot(), now));
+                !now.isBefore(row.endsAt()) ? Status.ENDED
+                        : Status.valueOf(BookingStatusPolicy.of(row.opensAt(), row.hasAvailableSlot(), now).name()),
+                row.createdAt().truncatedTo(ChronoUnit.SECONDS).atZone(SEOUL).toOffsetDateTime());
     }
 }

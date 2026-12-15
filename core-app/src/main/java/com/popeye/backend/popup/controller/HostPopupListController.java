@@ -1,5 +1,6 @@
 package com.popeye.backend.popup.controller;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import com.popeye.web.ApiController;
@@ -29,7 +30,6 @@ import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @ApiController
 @Tag(name = "팝업 관리", description = "로그인한 회원이 등록한 팝업을 관리하는 API")
@@ -51,7 +51,8 @@ public class HostPopupListController {
     @GetMapping(value = "/host/popups", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "listHostPopups", summary = "API-16 관리하는 팝업 목록 조회",
             description = "JWT 회원 본인이 등록한 팝업을 생성 시각 내림차순, ID 내림차순으로 조회합니다. "
-                    + "숨김·운영 종료 팝업을 포함하며 ownerId/memberId 쿼리는 조회 범위에 영향을 주지 않습니다.",
+                    + "숨김·운영 종료 팝업을 포함하며 운영 종료 시각 이상이면 ENDED를 반환합니다. "
+                    + "createdAt은 API-15와 동일한 초 단위 서울 시각이며 ownerId/memberId 쿼리는 조회 범위에 영향을 주지 않습니다.",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
     @ApiResponse(responseCode = "200", description = "관리 목록. 조회 대상이 없거나 페이지를 넘기면 items는 빈 배열입니다.",
             headers = @Header(name = HttpHeaders.CACHE_CONTROL, schema = @Schema(example = "no-store")),
@@ -65,26 +66,36 @@ public class HostPopupListController {
                 @Header(name = HttpHeaders.CACHE_CONTROL, schema = @Schema(example = "no-store"))
             }, content = @Content)
     ResponseEntity<?> listPopups(@AuthenticationPrincipal MemberPrincipal member,
-            @Parameter(description = "0 이상의 페이지 번호. 생략 시 기존 페이지 기본 설정을 사용합니다.")
-            @RequestParam(name = "page", defaultValue = "${popeye.popups.pagination.default-page}") int page,
-            @Parameter(description = "페이지 크기. 1 이상이며 기본 최대값은 100입니다. 기존 페이지 설정을 사용합니다.")
-            @RequestParam(name = "size", defaultValue = "${popeye.popups.pagination.default-size}") int size) {
-        if (page < 0) {
-            return invalidPagination("page", "0 이상의 정수를 입력해 주세요.");
-        }
-        if (size < 1) {
-            return invalidPagination("size", "1 이상의 정수를 입력해 주세요.");
-        }
-        if (size > maxSize) {
-            return invalidPagination("size", maxSize + " 이하의 정수를 입력해 주세요.");
+            @Parameter(description = "0 이상의 페이지 번호. 생략 시 기존 페이지 기본 설정을 사용합니다.",
+                    schema = @Schema(type = "integer", format = "int32", minimum = "0"))
+            @RequestParam(name = "page", defaultValue = "${popeye.popups.pagination.default-page}") String page,
+            @Parameter(description = "페이지 크기. 1 이상이며 기본 최대값은 100입니다. 기존 페이지 설정을 사용합니다.",
+                    schema = @Schema(type = "integer", format = "int32", minimum = "1"))
+            @RequestParam(name = "size", defaultValue = "${popeye.popups.pagination.default-size}") String size) {
+        List<FieldError> errors = new ArrayList<>();
+        Integer pageNumber = parsePagination(page, "page", 0, Integer.MAX_VALUE, errors);
+        Integer pageSize = parsePagination(size, "size", 1, maxSize, errors);
+        if (!errors.isEmpty()) {
+            return invalidPagination(errors);
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(popupList.findPage(member.memberId(), page, size));
+                .body(popupList.findPage(member.memberId(), pageNumber, pageSize));
     }
 
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    ResponseEntity<PopupValidationError> handleInvalidParameter(MethodArgumentTypeMismatchException exception) {
-        return invalidPagination(exception.getName(), "정수를 입력해 주세요.");
+    private Integer parsePagination(String value, String field, int minimum, int maximum, List<FieldError> errors) {
+        final int number;
+        try {
+            number = Integer.parseInt(value.trim());
+        } catch (NumberFormatException exception) {
+            errors.add(new FieldError(field, "정수를 입력해 주세요."));
+            return null;
+        }
+        if (number < minimum) {
+            errors.add(new FieldError(field, minimum + " 이상의 정수를 입력해 주세요."));
+        } else if (number > maximum) {
+            errors.add(new FieldError(field, maximum + " 이하의 정수를 입력해 주세요."));
+        }
+        return number;
     }
 
     @ExceptionHandler({TransientDataAccessException.class, DataAccessResourceFailureException.class,
@@ -94,10 +105,10 @@ public class HostPopupListController {
                 .header(HttpHeaders.RETRY_AFTER, "1").build();
     }
 
-    private ResponseEntity<PopupValidationError> invalidPagination(String field, String reason) {
+    private ResponseEntity<PopupValidationError> invalidPagination(List<FieldError> errors) {
         return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(new PopupValidationError("VALIDATION_FAILED", "페이지 조회 조건을 확인해 주세요.",
-                        List.of(new FieldError(field, reason))));
+                        errors));
     }
 }

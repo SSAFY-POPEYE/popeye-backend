@@ -83,10 +83,11 @@ public class PopupRepository {
                 .single();
     }
 
-    public List<PopupRow> findOwned(long memberId, Instant now, int size, long offset) {
+    public List<OwnedPopupRow> findOwned(long memberId, Instant now, int size, long offset) {
         return jdbc.sql("""
                 SELECT p.id, p.name, p.location, p.operation_start_date, p.operation_ends_at,
                        UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch,
+                       UNIX_TIMESTAMP(p.created_at) AS created_at_epoch,
                        EXISTS (
                            SELECT 1 FROM popup_slots s
                            WHERE s.popup_id = p.id
@@ -102,12 +103,13 @@ public class PopupRepository {
                 .param("nowEpoch", epochSeconds(now))
                 .param("size", size)
                 .param("offset", offset)
-                .query((row, rowNumber) -> new PopupRow(
+                .query((row, rowNumber) -> new OwnedPopupRow(
                         row.getLong("id"), row.getString("name"), row.getString("location"),
                         row.getObject("operation_start_date", LocalDate.class),
                         row.getObject("operation_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         fromEpochSeconds(row.getBigDecimal("opens_at_epoch")),
-                        row.getBoolean("has_available_slot")))
+                        row.getBoolean("has_available_slot"),
+                        fromEpochSeconds(row.getBigDecimal("created_at_epoch"))))
                 .list();
     }
 
@@ -222,4 +224,7 @@ public class PopupRepository {
 
     public record PopupRow(long popupId, String name, String location, LocalDate startDate, Instant endsAt,
                            Instant opensAt, boolean hasAvailableSlot) {}
+
+    public record OwnedPopupRow(long popupId, String name, String location, LocalDate startDate, Instant endsAt,
+                                Instant opensAt, boolean hasAvailableSlot, Instant createdAt) {}
 }

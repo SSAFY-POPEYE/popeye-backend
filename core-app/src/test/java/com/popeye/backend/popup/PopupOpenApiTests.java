@@ -113,6 +113,28 @@ class PopupOpenApiTests {
         }
     }
 
+    @Test
+    void managementItemDocumentsCreatedAtAndEndedWithoutChangingPublicItems() throws Exception {
+        // Given / When
+        var response = mvc.perform(get("/v3/api-docs/popup")).andExpect(status().isOk()).andReturn();
+        var document = new tools.jackson.databind.json.JsonMapper().readTree(response.getResponse().getContentAsString());
+        var managed = listItemSchema(document, "/api/host/popups");
+        var publicItem = listItemSchema(document, "/api/popups");
+        // Then
+        org.junit.jupiter.api.Assertions.assertEquals(8, managed.path("properties").size());
+        org.junit.jupiter.api.Assertions.assertEquals("date-time", managed.path("properties").path("createdAt").path("format").asString());
+        org.junit.jupiter.api.Assertions.assertTrue(managed.path("properties").path("status").path("enum").toString().contains("\"ENDED\""));
+        org.junit.jupiter.api.Assertions.assertFalse(publicItem.path("properties").has("createdAt"));
+        org.junit.jupiter.api.Assertions.assertFalse(publicItem.path("properties").path("status").path("enum").toString().contains("\"ENDED\""));
+    }
+
+    private static tools.jackson.databind.JsonNode listItemSchema(tools.jackson.databind.JsonNode document, String path) {
+        var response = schema(document, document.path("paths").path(path).path("get").path("responses").path("200")
+                .path("content").path("application/json").path("schema"));
+        var data = schema(document, response.path("properties").path("data"));
+        return schema(document, data.path("properties").path("items").path("items"));
+    }
+
     private static tools.jackson.databind.JsonNode schema(tools.jackson.databind.JsonNode document,
             tools.jackson.databind.JsonNode schema) {
         if (schema.path("$ref").isString()) {
