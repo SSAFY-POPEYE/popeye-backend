@@ -58,11 +58,15 @@ public final class PopupCreateValidation {
                         && (from.atZone(SEOUL).toLocalDate().isBefore(start) || from.atZone(SEOUL).toLocalDate().isAfter(end)))
                     error(path + ".startsAt", "운영 기간 안의 시간이어야 해요.");
                 if (until != null && start != null && end != null
-                        && (until.atZone(SEOUL).toLocalDate().isBefore(start) || until.atZone(SEOUL).toLocalDate().isAfter(end)))
+                        && (until.isBefore(start.atStartOfDay(SEOUL).toInstant())
+                        || until.isAfter(end.plusDays(1).atStartOfDay(SEOUL).toInstant())))
                     error(path + ".endsAt", "운영 기간 안의 시간이어야 해요.");
                 if (from != null && until != null) {
-                    if (!from.atZone(SEOUL).toLocalDate().equals(until.atZone(SEOUL).toLocalDate()))
-                        error(path + ".endsAt", "시간대는 한국 시간으로 같은 날짜여야 해요.");
+                    var startDay = from.atZone(SEOUL).toLocalDate();
+                    boolean sameDay = startDay.equals(until.atZone(SEOUL).toLocalDate());
+                    boolean nextMidnight = until.equals(startDay.plusDays(1).atStartOfDay(SEOUL).toInstant());
+                    if (!sameDay && !nextMidnight)
+                        error(path + ".endsAt", "시간대는 같은 날짜 또는 바로 다음 날 자정까지여야 해요.");
                     if (!from.isBefore(until)) {
                         error(path + ".startsAt", "시작은 종료보다 빨라야 해요.");
                         error(path + ".endsAt", "종료는 시작보다 늦어야 해요.");

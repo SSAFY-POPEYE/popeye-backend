@@ -215,6 +215,32 @@ class PopupCreateValidationTests extends PopupCreateContractSupport {
                 });
     }
 
+    @Test
+    void missingMemberUsesCommonUnauthorizedResponse() throws Exception {
+        // Given
+        org.mockito.Mockito.when(creationRepository.lockOwner(42L)).thenReturn(false);
+        // When / Then
+        create(42, UUID.randomUUID().toString(), validBody())
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", "Bearer"))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.message").value("로그인이 필요하거나 인증 정보가 유효하지 않습니다."))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void databaseFailureUsesEmpty503WithRetryHeader() throws Exception {
+        // Given
+        org.mockito.Mockito.when(creationRepository.lockOwner(42L))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("injected failure"));
+        // When / Then
+        create(42, UUID.randomUUID().toString(), validBody())
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "1"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(""));
+    }
+
     @ParameterizedTest @ValueSource(strings = {"absent", "invalid", "expired"})
     void rejectsUnauthenticatedRequestsBeforeBodyValidationOrDatabaseAccess(String kind) throws Exception {
         // Given

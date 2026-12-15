@@ -19,6 +19,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MvcResult;
+import com.popeye.backend.popup.repository.PopupCreateRepository;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -30,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class PopupCreateDatabaseTests extends PopupCreateContractSupport {
     @Autowired JdbcClient jdbc;
+    @MockitoSpyBean PopupCreateRepository repository;
     long owner;
     final List<Long> members = new ArrayList<>();
 
@@ -245,25 +255,50 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         first(key, validBody()); assertEquals(1, count(owner));
     }
 
-    @Test void slotFailureRollsBackPopupAndIdempotencyAndAllowsSameKeyRetry() throws Exception {
-        // Given: fail second slot at the actual DB boundary, even though its input is valid.
-        String key = UUID.randomUUID().toString(); var body = validBody(); slots(body).get(1).put("capacity", 7777);
-        String trigger = "api15_fail_" + UUID.randomUUID().toString().replace("-", "");
-        jdbc.sql("CREATE TRIGGER " + trigger + " BEFORE INSERT ON popup_slots FOR EACH ROW "
-                + "BEGIN IF NEW.capacity=7777 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='API15 injected failure'; END IF; END").update();
+    @ParameterizedTest @ValueSource(strings = {"popupAndSlots", "idempotency"})
+    void writeFailureRollsBackEntireAggregateAndAllowsSameKeyRetry(String boundary) throws Exception {
+        // Given: real SQL writes execute before the injected exception in the request transaction.
+        String key = UUID.randomUUID().toString(); var body = validBody();
+        org.mockito.stubbing.Answer<Object> failAfterWrite = invocation -> {
+            invocation.callRealMethod();
+            assertEquals(1, count(owner));
+            assertEquals(2, slotCount(owner));
+            if (boundary.equals("idempotency")) assertEquals(1, requestCount(owner));
+            throw new DataIntegrityViolationException("API15 injected failure");
+        };
+        if (boundary.equals("popupAndSlots"))
+            doAnswer(failAfterWrite).when(repository).insert(eq(owner), any());
+        else
+            doAnswer(failAfterWrite).when(repository).record(eq(owner), any(), anyString(), anyLong());
         try {
-            // When
-            boolean failed = false;
-            try { failed = create(owner, key, body).andReturn().getResponse().getStatus() >= 500; }
-            catch (jakarta.servlet.ServletException exception) {
-                for (Throwable cause=exception; cause!=null; cause=cause.getCause())
-                    if (cause.getMessage()!=null && cause.getMessage().contains("API15 injected failure")) failed=true;
-            }
-            // Then: route absence/validation failures do not count as injected DB failure.
-            assertTrue(failed, "The injected SQL failure must actually be reached");
+            // When / Then
+            create(owner, key, body).andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "1"))
+                    .andExpect(content().string(""));
+            if (boundary.equals("popupAndSlots")) verify(repository).insert(eq(owner), any());
+            else verify(repository).record(eq(owner), any(), anyString(), anyLong());
             assertEquals(0, count(owner)); assertEquals(0, slotCount(owner));
-        } finally { jdbc.sql("DROP TRIGGER " + trigger).update(); }
+            assertEquals(0, requestCount(owner));
+        } finally { reset(repository); }
         first(key, body); assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+        assertEquals(1, requestCount(owner));
+    }
+
+    long requestCount(long user) {
+        return jdbc.sql("SELECT COUNT(*) FROM popup_create_requests WHERE owner_id=?")
+                .param(user).query(Long.class).single();
+    }
+
+    @Test void acceptsLastOperatingDaySlotEndingAtFollowingMidnight() throws Exception {
+        // Given
+        var body = validBody(); body.put("operationEndDate", "2030-06-03");
+        body.put("timeSlots", List.of(slot("2030-06-03T23:00:00+09:00", "2030-06-04T00:00:00+09:00", 1)));
+        // When
+        String popupId = first(UUID.randomUUID().toString(), body);
+        // Then
+        mvc.perform(get("/popups/{id}", popupId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.operationEndDate").value("2030-06-03"))
+                .andExpect(jsonPath("$.data.timeSlots[0].endsAt").value("2030-06-04T00:00:00+09:00"));
     }
 
     static List<MvcResult> simultaneous(List<Callable<MvcResult>> tasks) throws Exception {

@@ -39,10 +39,12 @@
 | bookingOpensAt | 오프셋 필수, 신규 등록 시 현재보다 미래이고 모든 시간대 시작보다 이전 |
 | maxCompanions | 정수 0~10 |
 | timeSlots | 1~500개, 입력 순서 자유 |
-| startsAt / endsAt | 오프셋 필수, 분 단위, 한국 시간 같은 날짜, 운영 기간 내, 시작 < 종료 |
+| startsAt / endsAt | 오프셋 필수, 분 단위, 한국 시간 같은 날짜 또는 바로 다음 날 00:00 정각 종료, 운영 기간 내, 시작 < 종료 |
 | capacity | 정수 1~10,000 |
 
 시간대 중복·포함·부분 겹침을 거절하며, 종료와 다음 시작이 같은 인접 시간대는 허용한다. 오류 경로는 정렬 전 입력 인덱스인 `timeSlots[1].capacity` 형태를 유지한다. 독립적으로 확인 가능한 여러 오류를 함께 반환한다.
+
+`23:00~다음 날 00:00`은 허용하며, 운영 종료일의 마지막 시간대도 다음 날 자정까지 등록할 수 있다. 다음 날 00:01, 초·소수초가 있는 자정, 이틀 뒤 자정은 거절한다. 날짜와 자정은 입력 오프셋을 한국 시간으로 변환한 뒤 판단한다.
 
 ## 응답과 재전송
 
@@ -52,10 +54,14 @@
 | 200 | 같은 회원·키·내용의 성공 요청 재전송 |
 | 400 | `VALIDATION_FAILED`, `fieldErrors`에 입력 오류 |
 | 401 | `UNAUTHORIZED`, JWT 인증 실패 또는 존재하지 않는 회원 |
-| 409 | `IDEMPOTENCY_KEY_CONFLICT`, 같은 회원·키의 다른 내용 |
-| 503 | `SERVICE_BUSY`, DB 실패로 롤백됨. `Retry-After: 1` 후 같은 키로 재시도 |
+| 409 | `IDEMPOTENCY_KEY_CONFLICT`, 같은 회원·키의 다른 내용. 자동 재시도하지 않음 |
+| 503 | 코드 없이 빈 본문. DB 실패로 롤백됨. `Retry-After: 1` 후 같은 키로 재시도 |
 
-성공 본문은 래퍼 없이 `{"popupId":"12"}`다. 응답에 `Cache-Control: no-store`를 설정한다. 충돌·DB 오류에는 `fieldErrors: []`를 반환하며 SQL 상세 정보는 노출하지 않는다.
+성공 본문은 래퍼 없이 `{"popupId":"12"}`다. 응답에 `Cache-Control: no-store`를 설정한다. 409에는 `fieldErrors: []`를 반환한다. 503은 기존 API-02·12 명세처럼 본문과 오류 코드가 없으며 SQL 상세 정보도 노출하지 않는다. API-15의 `SERVICE_BUSY` 코드는 제거했다. 공통 401과 동일하게 `UNAUTHORIZED`는 메시지 `로그인이 필요하거나 인증 정보가 유효하지 않습니다.`와 `WWW-Authenticate: Bearer`를 반환한다.
+
+409 프론트 안내: **같은 등록 요청 키로 다른 내용을 보낼 수 없어요. 내용을 바꿔 등록하려면 새 요청 키로 다시 등록해주세요.** 네트워크 오류·503 재시도는 기존 키를 유지하고, 내용을 변경한 별도 등록에만 새 키를 사용한다.
+
+별도 기획 저장소의 공통 에러 코드 표와 API-15 항목을 동기화하는 패치는 `docs/patches/api-15-shared-spec.patch`다. 기획 저장소 루트에서 `git apply <패치 파일 경로>`로 적용한다. 기존 API-15의 옛 필드명과 숫자 popupId 예시도 현재 계약에 맞춘다.
 
 다른 회원의 같은 키는 독립적이다. 같은 내용도 다른 키라면 별도 팝업을 만든다. 성공한 키에는 만료 시각을 설정하지 않으며, 재전송은 예약 오픈과 운영 종료 이후에도 기존 ID를 반환한다. 신규 입력의 시간 검증은 저장된 성공 결과 조회 후 수행한다.
 
@@ -80,29 +86,24 @@
 - 먼저 V8이 적용된 DB에서 새 앱을 실행한다. 기존 데이터 변환과 새 환경변수는 없다.
 - 앱을 이전 버전으로 되돌릴 때 추가 테이블은 유지한다. 운영에서 Flyway 이력을 직접 지우거나 성공 요청 기록을 임의 삭제하지 않는다.
 - Swagger의 `popup` 그룹에 등록 API를 포함한다.
-- CI의 격리 MySQL에서만 `log_bin_trust_function_creators=1`을 설정하여 롤백 테스트의 임시 트리거 생성을 허용한다. 운영 MySQL 설정은 변경하지 않는다.
+- 롤백 검증은 `@MockitoSpyBean PopupCreateRepository`에서 실제 SQL 저장 후 `DataIntegrityViolationException`을 주입한다. 팝업·시간대 저장 직후와 멱등성 저장 직후를 각각 검증한다. 임시 트리거·SUPER 권한·`log_bin_trust_function_creators` 설정은 필요 없다. CI의 root `SET GLOBAL` 단계도 제거했다.
 
 ## 검증
 
-구현 전 입력 검증 테스트 120개 중 117개가 API 부재로 실패하는 Red를 재확인했다. 구현 후 격리 MySQL 8.0.36과 Java 21에서 전체 `build`를 실행했다.
+빈 테스트 MySQL과 Redis를 준비하고 저장소 루트에서 실행한다. 운영 DB와 개발 시드가 들어 있는 DB를 사용하지 않는다. MySQL 8.4 Docker 기본 설정을 변경할 필요가 없다.
 
-| 검증 | 실행 | 실패 / 오류 / 건너뜀 |
-| --- | ---: | ---: |
-| PopupCreateValidationTests | 120 | 0 |
-| PopupCreateDatabaseTests | 13 | 0 |
-| core-app 전체 | 454 | 0 |
-| queue-app 전체 | 23 | 0 |
-| 전체 | 477 | 0 |
-
-```powershell
-& 'C:\Users\junhe\.gradle\wrapper\dists\gradle-9.9.3-bin\190gi9k6l4f1fob4sut7oct5\gradle-9.9.3\bin\gradle.bat' `
-  -g C:\workspace\popeye-login-api02\gradle-home `
-  -I C:\workspace\popeye-login-api02\test-agent.gradle `
-  build --offline --no-daemon
+```sh
+./gradlew cleanTest build
 ```
 
-결과: `BUILD SUCCESSFUL`. `git diff --check`도 통과했다. API-15 테스트가 실제 MySQL에서 소유자·초기값·UTC 시각 저장, 목록·상세 연결, 멱등성 재전송·충돌·회원 격리, 동시 요청, 트리거로 유도한 저장 실패와 롤백 후 동일 키 재시도를 검증했다. 기존 테스트 검증문을 완화하거나 비활성화하지 않았다.
+필요한 환경변수는 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_PRIVATE_KEY_PATH`, `JWT_PUBLIC_KEY_PATH`, `JWT_ACCESS_TOKEN_TTL`, `AUTH_MAX_CONCURRENT_LOGINS`다. 테스트 키는 임시 RSA 키를 사용하고 커밋하지 않는다. CI는 `scripts/ci/prepare_auth_test_env.sh`로 JWT 테스트 설정을 준비한다.
 
-DB_URL/DB_USERNAME/DB_PASSWORD와 테스트 전용 JWT 키·TTL·동시 로그인 설정을 프로세스 환경변수로 제공했다. Mockito javaagent는 기존 로컬 init script로 제공했다. 운영 DB·Redis는 사용하지 않았다. Docker 실행이 불가능하여 로컬 MySQL 8.0.36의 폐기 가능한 스키마를 사용했다. GitHub CI 실행과 MySQL 8.4 Docker 검증, 별도 `seededHttpTest`는 실행하지 않았다.
+| 테스트 | 검증 내용 |
+| --- | --- |
+| PopupCreateValidationTests | 필수값·타입·범위·시간대 오류, 키 형식, 원래 입력 인덱스, 공통 401, 빈 본문 503 |
+| PopupCreateMidnightValidationTests | 마지막 운영일 포함 다음 날 자정 허용, UTC 오프셋 변환, 자정 이외 날짜 넘김 거절 |
+| PopupCreateDatabaseTests | 실제 MySQL 저장·공개 조회·멱등성·동시 요청·전체 롤백·같은 키 재시도·마지막 시간대 자정 종료 |
 
-DB 없는 검증 테스트는 회원 존재·재전송 조회를 모의 저장소로 제공한다. DB 테스트는 실제 커밋·동시 연결을 사용하고 각 테스트가 생성한 회원의 팝업·시간대·멱등성 기록을 정리한다. 인증 테스트의 테스트 전용 보안 체인은 서블릿 컨텍스트에만 적용한다. 기대값과 기존 검증문은 유지했다.
+롤백 테스트는 실제 요청 트랜잭션에서 팝업·시간대 또는 멱등성 행을 저장한 사실을 먼저 확인하고 예외를 발생시킨다. 응답 후 별도 연결에서 모든 행이 사라졌는지 확인하며, 주입을 해제한 뒤 같은 키로 201 등록이 가능한지도 검증한다. 테스트마다 자신이 커밋한 데이터만 정리한다.
+
+구현 전 Red 및 리뷰 후 검증 이력은 `api-15-popup-create-tests.md`를 참조한다. 실제 실행 환경, 실행 명령과 결과, 미실행 검증은 PR 본문에 기록한다. 개인 PC 경로와 로컬 전용 init script를 팀의 실행 절차로 요구하지 않는다.

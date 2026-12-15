@@ -49,7 +49,7 @@ public class PopupCreateController {
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED")
     @ApiResponse(responseCode = "401", description = "UNAUTHORIZED")
     @ApiResponse(responseCode = "409", description = "IDEMPOTENCY_KEY_CONFLICT")
-    @ApiResponse(responseCode = "503", description = "SERVICE_BUSY")
+    @ApiResponse(responseCode = "503", description = "일시적 DB 실패. 빈 본문, Retry-After: 1", content = @Content)
     ResponseEntity<?> create(@AuthenticationPrincipal MemberPrincipal member,
             @RequestBody(required = false) JsonNode body, HttpServletRequest http) {
         var headers = Collections.list(http.getHeaders("Idempotency-Key"));
@@ -85,13 +85,14 @@ public class PopupCreateController {
 
     @ExceptionHandler(PopupCreateService.UnknownOwner.class)
     ResponseEntity<PopupValidationError> unknownOwner() {
-        return error(401, "UNAUTHORIZED", "로그인이 필요해요.", List.of());
+        return ResponseEntity.status(401).header("WWW-Authenticate", "Bearer").cacheControl(CacheControl.noStore())
+                .body(new PopupValidationError("UNAUTHORIZED", "로그인이 필요하거나 인증 정보가 유효하지 않습니다.", List.of()));
     }
 
     @ExceptionHandler(DataAccessException.class)
-    ResponseEntity<PopupValidationError> unavailable() {
+    ResponseEntity<Void> unavailable() {
         return ResponseEntity.status(503).header("Retry-After", "1").cacheControl(CacheControl.noStore())
-                .body(new PopupValidationError("SERVICE_BUSY", "잠시 후 같은 키로 다시 시도해주세요.", List.of()));
+                .build();
     }
 
     private static ResponseEntity<PopupValidationError> error(int status, String code, String message, List<FieldError> fields) {
