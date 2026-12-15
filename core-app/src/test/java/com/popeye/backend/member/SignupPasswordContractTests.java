@@ -17,7 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** Notion API-01 with the user's approved bcrypt-compatible UTF-8 72-byte limit. Refs #57. */
+/** API-01: minimum 8 characters, maximum 72 UTF-8 bytes, no Hangul or whitespace. Refs #57. */
 class SignupPasswordContractTests {
     private static final ValidatorFactory FACTORY = Validation.buildDefaultValidatorFactory();
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-10T16:00:00Z"), ZoneId.of("UTC"));
@@ -27,9 +27,8 @@ class SignupPasswordContractTests {
     static Stream<Arguments> accepted() {
         return Stream.of(Arguments.of("12345678", 8), Arguments.of("a".repeat(17), 17),
                 Arguments.of("a".repeat(71), 71), Arguments.of("a".repeat(72), 72),
-                Arguments.of("한".repeat(24), 72), Arguments.of("😀".repeat(18), 72),
-                Arguments.of("a".repeat(68) + "😀", 72), Arguments.of(" padded pass ", 13),
-                Arguments.of("비밀번호가나다라", 24), Arguments.of("abcd\tefgh", 9), Arguments.of("abcd\nefgh", 9));
+                Arguments.of("!@#$%^&*", 8), Arguments.of("ABCDEFGH", 8),
+                Arguments.of("😀".repeat(18), 72), Arguments.of("a".repeat(68) + "😀", 72));
     }
 
     @ParameterizedTest(name = "accepted raw password {index}") @MethodSource("accepted")
@@ -46,11 +45,18 @@ class SignupPasswordContractTests {
         return Stream.of(Arguments.of("1234567", 7), Arguments.of("a".repeat(73), 73),
                 Arguments.of("한".repeat(24) + "a", 73), Arguments.of("😀".repeat(18) + "a", 73),
                 Arguments.of("한".repeat(25), 75), Arguments.of("😀".repeat(19), 76),
-                Arguments.of("a".repeat(129), 129));
+                Arguments.of("a".repeat(129), 129),
+                Arguments.of("한".repeat(24), 72), Arguments.of("비밀번호가나다라", 24),
+                Arguments.of("abcdefgh한", 11), Arguments.of("abcdefgh\u1100", 11),
+                Arguments.of("abcdefghㄱ", 11),
+                Arguments.of(" Example!123", 12), Arguments.of("Example!123 ", 12),
+                Arguments.of("abcd efgh", 9), Arguments.of("abcd\tefgh", 9),
+                Arguments.of("abcd\nefgh", 9), Arguments.of("abcd\refgh", 9),
+                Arguments.of("abcd\u00a0efgh", 10), Arguments.of("abcd\u3000efgh", 11));
     }
 
     @ParameterizedTest(name = "rejected password boundary {index}") @MethodSource("rejected")
-    void rejectsShortOrOversizedPasswordsBeforeHashingOrDatabaseWork(String password, int bytes) {
+    void rejectsShortOversizedHangulOrWhitespacePasswordsBeforeHashingOrDatabaseWork(String password, int bytes) {
         // Given
         assertEquals(bytes, password.getBytes(StandardCharsets.UTF_8).length);
         var hashes = mock(PasswordHash.class);
