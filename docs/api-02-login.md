@@ -2,7 +2,7 @@
 
 - 관련 요구사항: API-02 / FN-02 / UC-02
 - 연결 이슈: [#15](https://github.com/SSAFY-POPEYE/popeye-backend/issues/15)
-- 경로: `POST /auth/login` (`/api` 접두사 없음)
+- 경로: `POST /api/auth/login`
 - 권한: 인증 없이 요청 가능
 - 요청: `Content-Type: application/json`
 

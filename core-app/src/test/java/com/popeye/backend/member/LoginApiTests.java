@@ -213,7 +213,7 @@ class LoginApiTests extends LoginContractSupport {
     }
 
     private ResultActions login(Map<String, Object> body) throws Exception {
-        return mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        return mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsString(body)));
     }
 

@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
+import com.popeye.web.ApiController;
 import com.popeye.auth.MemberPrincipal;
 import com.popeye.backend.common.OpenApiConfig;
 import com.popeye.backend.popup.dto.PopupValidationError;
@@ -33,10 +34,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
-@RestController
+@ApiController
 class ReservationController {
 
     private static final String ENTRY_TOKEN = "X-Entry-Token";

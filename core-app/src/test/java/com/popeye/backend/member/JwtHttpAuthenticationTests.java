@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
+import com.popeye.web.ApiController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(JwtHttpAuthenticationTests.Probes.class)
 class JwtHttpAuthenticationTests extends LoginContractSupport {
     private static final String ORIGIN = "https://frontend.example.test";
-    private static final String PROTECTED = "/host/popups/12";
+    private static final String PROTECTED = "/api/host/popups/12";
     private static final String MESSAGE = "로그인이 필요하거나 인증 정보가 유효하지 않습니다.";
     @Autowired MockMvc mvc;
     @Autowired AccessTokenIssuer issuer;
@@ -90,7 +91,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
             return mapped;
         }).when(statement).query(any(RowMapper.class));
         when(passwords.matches("Example!123", "stored-hash")).thenReturn(true);
-        var loggedIn = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        var loggedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"member@example.test\",\"password\":\"Example!123\"}"))
                 .andExpect(status().isOk()).andReturn();
         String token = JSON.readTree(loggedIn.getResponse().getContentAsString()).path("accessToken").asString();
@@ -105,11 +106,11 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     }
 
     static Stream<Arguments> protectedRoutes() {
-        return Stream.of(Arguments.of("GET", "/members/me/reservations"),
-                Arguments.of("GET", "/reservations/12"), Arguments.of("GET", "/host/popups"),
-                Arguments.of("GET", "/host/popups/12"), Arguments.of("POST", "/host/popups"),
-                Arguments.of("POST", "/popups/12/reservations"),
-                Arguments.of("GET", "/popups/12/time-slots"));
+        return Stream.of(Arguments.of("GET", "/api/members/me/reservations"),
+                Arguments.of("GET", "/api/reservations/12"), Arguments.of("GET", "/api/host/popups"),
+                Arguments.of("GET", "/api/host/popups/12"), Arguments.of("POST", "/api/host/popups"),
+                Arguments.of("POST", "/api/popups/12/reservations"),
+                Arguments.of("GET", "/api/popups/12/time-slots"));
     }
 
     @ParameterizedTest @MethodSource("protectedRoutes")
@@ -167,7 +168,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @Test
     void authenticatesBeforeParsingProtectedRequestBody() throws Exception {
         // Given / When / Then
-        expectUnauthorized(mvc.perform(post("/host/popups").contentType(MediaType.APPLICATION_JSON).content("{")));
+        expectUnauthorized(mvc.perform(post("/api/host/popups").contentType(MediaType.APPLICATION_JSON).content("{")));
         assertEquals(0, probe.calls.get());
     }
 
@@ -187,7 +188,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @Test
     void validHeaderTokenAllowsPostWithoutSessionOrCsrfToken() throws Exception {
         // Given / When / Then
-        var result = mvc.perform(post("/__authentication_probe/post").header("Authorization", "Bearer " + issuer.issue(42))
+        var result = mvc.perform(post("/api/__authentication_probe/post").header("Authorization", "Bearer " + issuer.issue(42))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.memberId").value(42)).andReturn();
         assertNull(result.getRequest().getSession(false));
@@ -197,7 +198,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @ParameterizedTest @ValueSource(strings = {"absent", "invalid", "expired"})
     void publicListIgnoresAnyAuthenticationHeader(String kind) throws Exception {
         // Given
-        var request = get("/popups");
+        var request = get("/api/popups");
         if (!kind.equals("absent")) request.header("Authorization", "Bearer " +
                 (kind.equals("invalid") ? "invalid" : expiredToken()));
         // When / Then
@@ -205,7 +206,22 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         verify(popups).findPage(anyInt(), anyInt());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"/auth/login", "/api/auth/signup"})
+    @ParameterizedTest @ValueSource(strings = {"/popups", "/api/api/popups"})
+    void businessApiHasNoLegacyOrDoublePrefixAlias(String path) throws Exception {
+        expectUnauthorized(mvc.perform(get(path)));
+        mvc.perform(get(path).header("Authorization", "Bearer " + issuer.issue(42)))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(popups);
+    }
+
+    @Test
+    void healthAndSwaggerStayAtTheirExistingUrls() throws Exception {
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        mvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", "/swagger-ui/index.html"));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"/api/auth/login", "/api/auth/signup"})
     void staleTokenDoesNotPreventPublicCredentialSubmission(String path) throws Exception {
         // Given / When / Then: existing input validation remains responsible for the empty form.
         mvc.perform(post(path).header("Authorization", "Bearer invalid")
@@ -215,7 +231,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     }
 
     static Stream<Arguments> publicDetailAndTimeRoutes() {
-        return Stream.of(Arguments.of("/popups/12", 404), Arguments.of("/server-time", 200));
+        return Stream.of(Arguments.of("/api/popups/12", 404), Arguments.of("/api/server-time", 200));
     }
 
     @ParameterizedTest @MethodSource("publicDetailAndTimeRoutes")
@@ -223,7 +239,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         // Given / When / Then: exercise actual public controllers; a missing detail stays 404, not 401.
         mvc.perform(get(path).header("Authorization", "Bearer invalid"))
                 .andExpect(status().is(expectedStatus));
-        if (path.equals("/popups/12")) {
+        if (path.equals("/api/popups/12")) {
             verify(popupDetail).findDetail(12L);
         }
         verifyNoInteractions(jdbc, redis);
@@ -232,7 +248,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @Test
     void corsPreflightDoesNotRequireJwt() throws Exception {
         // Given / When / Then
-        mvc.perform(options("/host/popups").header("Origin", ORIGIN)
+        mvc.perform(options("/api/host/popups").header("Origin", ORIGIN)
                         .header("Access-Control-Request-Method", "POST")
                         .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key,x-entry-token"))
                 .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin", ORIGIN))
@@ -250,7 +266,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @Test
     void corsRejectsUnconfiguredOrigin() throws Exception {
         // Given / When / Then
-        mvc.perform(options("/host/popups").header("Origin", "https://untrusted.example.test")
+        mvc.perform(options("/api/host/popups").header("Origin", "https://untrusted.example.test")
                         .header("Access-Control-Request-Method", "POST"))
                 .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
     }
@@ -269,7 +285,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         // When / Then
         expectUnauthorized(mvc.perform(get(PROTECTED)
                 .cookie(new jakarta.servlet.http.Cookie("accessToken", token))));
-        expectUnauthorized(mvc.perform(post("/host/popups").contentType(MediaType.APPLICATION_JSON)
+        expectUnauthorized(mvc.perform(post("/api/host/popups").contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsString(Map.of("accessToken", token)))));
         assertEquals(0, probe.calls.get());
     }
@@ -277,8 +293,8 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @Test
     void unclassifiedEndpointsAreNotPublicEvenWhenAControllerExists() throws Exception {
         // Given / When / Then
-        expectUnauthorized(mvc.perform(get("/__authentication_probe/unclassified")));
-        mvc.perform(get("/__authentication_probe/unclassified")
+        expectUnauthorized(mvc.perform(get("/api/__authentication_probe/unclassified")));
+        mvc.perform(get("/api/__authentication_probe/unclassified")
                         .header("Authorization", "Bearer " + issuer.issue(42)))
                 .andExpect(status().isForbidden());
         assertEquals(0, probe.calls.get());
@@ -287,13 +303,13 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @Test
     void publicGetRuleDoesNotExposeOtherMethodsOnSamePath() throws Exception {
         // Given / When / Then
-        expectUnauthorized(mvc.perform(post("/popups").contentType(MediaType.APPLICATION_JSON).content("{}")));
+        expectUnauthorized(mvc.perform(post("/api/popups").contentType(MediaType.APPLICATION_JSON).content("{}")));
         verifyNoInteractions(jdbc, redis);
     }
 
     @Test
     void timeSlotsDoNotAdvertiseARetryWhenEntryVerificationIsNotImplemented() throws Exception {
-        mvc.perform(get("/popups/12/time-slots")
+        mvc.perform(get("/api/popups/12/time-slots")
                         .header("Authorization", "Bearer " + issuer.issue(42))
                         .header("X-Entry-Token", "entry-token"))
                 .andExpect(status().isNotImplemented())
@@ -332,13 +348,13 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
                 org.springframework.security.config.annotation.web.builders.HttpSecurity http,
                 AccessTokenVerifier verifier) throws Exception {
             var path = org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
-                    .withDefaults().matcher("/__authentication_probe/post");
+                    .withDefaults().matcher("/api/__authentication_probe/post");
             return com.popeye.auth.JwtHttpSecurity.build(http.securityMatcher(path), verifier, ORIGIN,
                     request -> false, path);
         }
     }
 
-    @RestController
+    @ApiController
     static class ProbeController {
         final AtomicInteger calls = new AtomicInteger();
         @GetMapping({"/host/popups/{id}",

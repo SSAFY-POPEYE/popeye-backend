@@ -2,6 +2,7 @@ package com.popeye.backend.popup.controller;
 
 import java.util.List;
 
+import com.popeye.web.ApiController;
 import com.popeye.auth.MemberPrincipal;
 import com.popeye.backend.common.OpenApiConfig;
 import com.popeye.backend.popup.dto.HostPopupListResponse;
@@ -28,10 +29,9 @@ import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestController
+@ApiController
 @Tag(name = "팝업 관리", description = "로그인한 회원이 등록한 팝업을 관리하는 API")
 public class HostPopupListController {
 

@@ -210,9 +210,9 @@ class ReservationApiTests {
     void documentsTheReservationRequestAndSuccessResponses() throws Exception {
         mvc.perform(get("/v3/api-docs/reservation"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/reservations'].post.security[0].bearerAuth").exists())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/reservations'].post.responses['200']").exists())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/reservations'].post.responses['201']").exists());
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}/reservations'].post.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}/reservations'].post.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}/reservations'].post.responses['201']").exists());
     }
 
     private void allow(Member member, UUID ticket) {
@@ -221,7 +221,7 @@ class ReservationApiTests {
     }
 
     private MockHttpServletRequestBuilder reserve(Member member, long slot, UUID key) {
-        return post("/popups/{popupId}/reservations", POPUP)
+        return post("/api/popups/{popupId}/reservations", POPUP)
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, member.authorization())
                 .header("X-Entry-Token", TOKEN)
@@ -236,7 +236,7 @@ class ReservationApiTests {
                 {"email":"%s","password":"Example!123","name":"예약 회원",
                  "birthDate":"2000-01-01","gender":"UNDISCLOSED","phone":"01012345678"}
                 """.formatted(email))).andExpect(status().isCreated()).andReturn().getResponse();
-        var login = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content("""
+        var login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("""
                 {"email":"%s","password":"Example!123"}
                 """.formatted(email))).andExpect(status().isOk()).andReturn().getResponse();
         return new Member(JSON.readTree(signup.getContentAsString()).path("data").path("memberId").asLong(),

@@ -111,7 +111,7 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
                 .param(key).query(Long.class).single());
         assertEquals(List.of(50, 10), jdbc.sql("SELECT capacity FROM popup_slots WHERE popup_id=? ORDER BY starts_at")
                 .param(key).query(Integer.class).list());
-        mvc.perform(get("/popups/{id}", popupId)).andExpect(status().isOk())
+        mvc.perform(get("/api/popups/{id}", popupId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.popupId").value(popupId)).andExpect(jsonPath("$.data.location").value("Seoul"))
                 .andExpect(jsonPath("$.data.operationStartDate").value("2030-06-03"))
                 .andExpect(jsonPath("$.data.operationEndDate").value("2030-06-04"))
@@ -125,7 +125,7 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         boolean found = false;
         long maxPages = Math.ceilDiv(jdbc.sql("SELECT COUNT(*) FROM popups").query(Long.class).single(), 100);
         for (int page = 0; page < maxPages; page++) {
-            var response = mvc.perform(get("/popups").param("page", Integer.toString(page)).param("size", "100"))
+            var response = mvc.perform(get("/api/popups").param("page", Integer.toString(page)).param("size", "100"))
                     .andExpect(status().isOk()).andReturn();
             var data = JSON.readTree(response.getResponse().getContentAsString()).get("data");
             for (var item : data.get("items")) if (popupId.equals(item.get("popupId").asString())) found = true;
@@ -164,7 +164,7 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         body.put("timeSlots", List.of(slot("2030-06-03T01:00:00Z", "2030-06-03T02:00:00Z", 1)));
         // When / Then
         String popupId = first(UUID.randomUUID().toString(), body);
-        mvc.perform(get("/popups/{id}", popupId)).andExpect(status().isOk())
+        mvc.perform(get("/api/popups/{id}", popupId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.timeSlots[0].startsAt").value("2030-06-03T10:00:00+09:00"));
         assertEquals(1, slotCount(owner));
     }
@@ -296,7 +296,7 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         // When
         String popupId = first(UUID.randomUUID().toString(), body);
         // Then
-        mvc.perform(get("/popups/{id}", popupId)).andExpect(status().isOk())
+        mvc.perform(get("/api/popups/{id}", popupId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.operationEndDate").value("2030-06-03"))
                 .andExpect(jsonPath("$.data.timeSlots[0].endsAt").value("2030-06-04T00:00:00+09:00"));
     }

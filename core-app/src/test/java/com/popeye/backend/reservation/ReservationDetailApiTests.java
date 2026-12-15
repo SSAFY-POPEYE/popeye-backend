@@ -70,7 +70,7 @@ class ReservationDetailApiTests {
                 Instant.parse("2030-06-01T05:00:40Z"));
 
         // When / Then
-        mvc.perform(get("/reservations/{reservationId}", RESERVATION_ID).header(HttpHeaders.AUTHORIZATION, bearer(MEMBER_ID)))
+        mvc.perform(get("/api/reservations/{reservationId}", RESERVATION_ID).header(HttpHeaders.AUTHORIZATION, bearer(MEMBER_ID)))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().json("""
@@ -105,7 +105,7 @@ class ReservationDetailApiTests {
         fixtures.insertReservation(RESERVATION_ID, POPUP_ID, SLOT_ID, MEMBER_ID, NOW.minusSeconds(86400));
 
         // When / Then
-        mvc.perform(get("/reservations/{reservationId}", RESERVATION_ID).header(HttpHeaders.AUTHORIZATION, bearer(MEMBER_ID)))
+        mvc.perform(get("/api/reservations/{reservationId}", RESERVATION_ID).header(HttpHeaders.AUTHORIZATION, bearer(MEMBER_ID)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reservationId").value("42030"));
     }
@@ -121,7 +121,7 @@ class ReservationDetailApiTests {
         }
 
         // When / Then
-        mvc.perform(get("/reservations/{reservationId}", RESERVATION_ID).header(HttpHeaders.AUTHORIZATION, bearer(MEMBER_ID)))
+        mvc.perform(get("/api/reservations/{reservationId}", RESERVATION_ID).header(HttpHeaders.AUTHORIZATION, bearer(MEMBER_ID)))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
@@ -134,7 +134,7 @@ class ReservationDetailApiTests {
     @ValueSource(strings = {"abc", "-1", "0", "+1", "9223372036854775808"})
     void rejectsInvalidIdsWithTheCommonErrorContract(String invalidId) throws Exception {
         // When / Then
-        mvc.perform(get("/reservations/{reservationId}", invalidId).header(HttpHeaders.AUTHORIZATION, bearer(MEMBER_ID)))
+        mvc.perform(get("/api/reservations/{reservationId}", invalidId).header(HttpHeaders.AUTHORIZATION, bearer(MEMBER_ID)))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
@@ -148,7 +148,7 @@ class ReservationDetailApiTests {
     @Test
     void requiresAuthenticationBeforeLookingUpTheReservation() throws Exception {
         // When / Then
-        mvc.perform(get("/reservations/{reservationId}", RESERVATION_ID))
+        mvc.perform(get("/api/reservations/{reservationId}", RESERVATION_ID))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }

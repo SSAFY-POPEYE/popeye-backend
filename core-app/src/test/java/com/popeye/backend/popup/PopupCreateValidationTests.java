@@ -169,7 +169,7 @@ class PopupCreateValidationTests extends PopupCreateContractSupport {
     @Test
     void rejectsMissingIdempotencyKey() throws Exception {
         // Given / When / Then
-        mvc.perform(post("/host/popups").header("Authorization", "Bearer " + token(42))
+        mvc.perform(post("/api/host/popups").header("Authorization", "Bearer " + token(42))
                         .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(validBody())))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -177,7 +177,7 @@ class PopupCreateValidationTests extends PopupCreateContractSupport {
     @ParameterizedTest @ValueSource(strings = {"{", "[]", "null", "", "123"})
     void rejectsMalformedOrNonobjectBodies(String body) throws Exception {
         // Given / When / Then
-        mvc.perform(post("/host/popups").header("Authorization", "Bearer " + token(42))
+        mvc.perform(post("/api/host/popups").header("Authorization", "Bearer " + token(42))
                         .header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors").isArray());
@@ -244,7 +244,7 @@ class PopupCreateValidationTests extends PopupCreateContractSupport {
     @ParameterizedTest @ValueSource(strings = {"absent", "invalid", "expired"})
     void rejectsUnauthenticatedRequestsBeforeBodyValidationOrDatabaseAccess(String kind) throws Exception {
         // Given
-        var request = post("/host/popups").contentType(MediaType.APPLICATION_JSON).content("{");
+        var request = post("/api/host/popups").contentType(MediaType.APPLICATION_JSON).content("{");
         if (!kind.equals("absent")) request.header("Authorization", "Bearer "
                 + (kind.equals("invalid") ? "invalid" : token(42, NOW.minusSeconds(600))));
         // When / Then

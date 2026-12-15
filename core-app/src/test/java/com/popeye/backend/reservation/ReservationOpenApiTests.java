@@ -21,8 +21,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class ReservationOpenApiTests {
 
-    private static final String DETAIL = "$.paths['/reservations/{reservationId}'].get";
-    private static final String LIST = "$.paths['/members/me/reservations'].get";
+    private static final String DETAIL = "$.paths['/api/reservations/{reservationId}'].get";
+    private static final String LIST = "$.paths['/api/members/me/reservations'].get";
 
     @Autowired MockMvc mvc;
     @MockitoBean JdbcClient jdbc;
@@ -45,7 +45,7 @@ class ReservationOpenApiTests {
                         .value("no-store"))
                 .andExpect(jsonPath(DETAIL + ".responses['404'].content['application/json'].example.code")
                         .value("RESERVATION_NOT_FOUND"))
-                .andExpect(jsonPath("$.paths['/popups']").doesNotExist());
+                .andExpect(jsonPath("$.paths['/api/popups']").doesNotExist());
     }
 
     @Test

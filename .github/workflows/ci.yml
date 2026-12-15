@@ -70,7 +70,7 @@ jobs:
       - name: Flyway 시드 재실행 검증
         run: python3 scripts/ci/check_seeded_popups.py
 
-      - name: JUnit으로 GET /popups 검증
+      - name: JUnit으로 GET /api/popups 검증
         env:
           SEEDED_HTTP_DB_URL: jdbc:mysql://127.0.0.1:3306/popeye
         run: ./gradlew :core-app:seededHttpTest

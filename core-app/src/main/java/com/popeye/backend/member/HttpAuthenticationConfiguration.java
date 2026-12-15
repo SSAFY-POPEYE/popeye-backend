@@ -12,6 +12,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
+import static com.popeye.web.ApiRoutingConfiguration.API_PREFIX;
+
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableWebSecurity
@@ -19,15 +21,18 @@ class HttpAuthenticationConfiguration {
     @Bean
     SecurityFilterChain coreAuthentication(HttpSecurity http, AccessTokenVerifier verifier,
             @Value("${popeye.auth.cors.allowed-origins:}") String allowedOrigins) throws Exception {
-        var paths = PathPatternRequestMatcher.withDefaults();
+        var paths = PathPatternRequestMatcher.withDefaults().basePath(API_PREFIX);
+        var operationalPaths = PathPatternRequestMatcher.withDefaults();
         var publicRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/auth/signup"), paths.matcher(HttpMethod.POST, "/auth/login"),
                 paths.matcher(HttpMethod.GET, "/popups"), paths.matcher(HttpMethod.GET, "/popups/{id}"),
                 paths.matcher(HttpMethod.GET, "/server-time"),
                 // Preserve current documentation and health access; deployment exposure is separate.
-                paths.matcher(HttpMethod.GET, "/swagger-ui.html"), paths.matcher(HttpMethod.GET, "/swagger-ui/**"),
-                paths.matcher(HttpMethod.GET, "/v3/api-docs/**"),
-                paths.matcher(HttpMethod.GET, "/actuator/health"), paths.matcher(HttpMethod.GET, "/actuator/health/**"));
+                operationalPaths.matcher(HttpMethod.GET, "/swagger-ui.html"),
+                operationalPaths.matcher(HttpMethod.GET, "/swagger-ui/**"),
+                operationalPaths.matcher(HttpMethod.GET, "/v3/api-docs/**"),
+                operationalPaths.matcher(HttpMethod.GET, "/actuator/health"),
+                operationalPaths.matcher(HttpMethod.GET, "/actuator/health/**"));
         var protectedRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/members/me/reservations"), paths.matcher(HttpMethod.GET, "/reservations/{id}"),
                 paths.matcher(HttpMethod.GET, "/host/popups"), paths.matcher(HttpMethod.POST, "/host/popups"),

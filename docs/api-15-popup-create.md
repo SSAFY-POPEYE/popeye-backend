@@ -2,7 +2,7 @@
 
 - 요구사항: API-15 / FN-13, Refs #53
 - 브랜치: `feat/53-popup-create`
-- 경로: `POST /host/popups`
+- 경로: `POST /api/host/popups`
 - 권한: 유효한 Bearer JWT를 가진 일반 회원. 소유자는 JWT의 회원 ID로 지정한다.
 - 필수 헤더: `Content-Type: application/json`, UUID `Idempotency-Key` 하나
 - 보안 경로: core-app의 기존 인증 필요 POST 경로를 사용한다. CORS는 이미 `Idempotency-Key`를 허용한다.

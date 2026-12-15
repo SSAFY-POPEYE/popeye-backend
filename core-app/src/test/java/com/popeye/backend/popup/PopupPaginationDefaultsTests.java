@@ -39,7 +39,7 @@ class PopupPaginationDefaultsTests {
     void usesConfiguredDefaultsWhenPaginationParametersAreOmitted() throws Exception {
         given(popupList.findPage(2, 15)).willReturn(PopupListResponse.of(new Data(List.of(), 2, 15, 0, 0, false)));
 
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.page").value(2))
                 .andExpect(jsonPath("$.data.size").value(15));
@@ -50,7 +50,7 @@ class PopupPaginationDefaultsTests {
     void requestParametersOverrideConfiguredDefaults() throws Exception {
         given(popupList.findPage(0, 5)).willReturn(PopupListResponse.of(new Data(List.of(), 0, 5, 0, 0, false)));
 
-        mvc.perform(get("/popups").param("page", "0").param("size", "5"))
+        mvc.perform(get("/api/popups").param("page", "0").param("size", "5"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.page").value(0))
                 .andExpect(jsonPath("$.data.size").value(5));
@@ -61,7 +61,7 @@ class PopupPaginationDefaultsTests {
     void acceptsTheConfiguredMaximumSize() throws Exception {
         given(popupList.findPage(0, 30)).willReturn(PopupListResponse.of(new Data(List.of(), 0, 30, 0, 0, false)));
 
-        mvc.perform(get("/popups").param("page", "0").param("size", "30"))
+        mvc.perform(get("/api/popups").param("page", "0").param("size", "30"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.size").value(30));
     }
@@ -69,7 +69,7 @@ class PopupPaginationDefaultsTests {
     // 설정된 최대 크기를 넘으면 팝업 조회 전에 400을 반환한다.
     @Test
     void rejectsSizeAboveTheConfiguredMaximumBeforeQueryingPopups() throws Exception {
-        mvc.perform(get("/popups").param("page", "0").param("size", "31"))
+        mvc.perform(get("/api/popups").param("page", "0").param("size", "31"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("size"))
@@ -82,7 +82,7 @@ class PopupPaginationDefaultsTests {
     @ParameterizedTest
     @ValueSource(strings = {"page", "size"})
     void rejectsValuesOutsideTheIntegerRangeBeforeQueryingPopups(String field) throws Exception {
-        mvc.perform(get("/popups").param(field, "2147483648"))
+        mvc.perform(get("/api/popups").param(field, "2147483648"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors.length()").value(1))

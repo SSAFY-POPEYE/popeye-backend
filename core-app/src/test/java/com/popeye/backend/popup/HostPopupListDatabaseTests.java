@@ -201,7 +201,7 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         var managed = data(owner, 0, 20);
         assertEquals(3, ids(managed).size());
         assertTrue(ids(managed).containsAll(List.of(Long.toString(active), Long.toString(hidden), Long.toString(ended))));
-        var response = mvc.perform(get("/popups").param("size", "100")).andExpect(status().isOk()).andReturn();
+        var response = mvc.perform(get("/api/popups").param("size", "100")).andExpect(status().isOk()).andReturn();
         var publicData = JSON.readTree(response.getResponse().getContentAsString()).get("data");
         assertTrue(ids(publicData).contains(Long.toString(active)));
         assertFalse(ids(publicData).contains(Long.toString(hidden)));
@@ -210,8 +210,8 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
             assertEquals(7, item.size());
             assertTrue(List.of("UPCOMING", "OPEN", "SOLD_OUT").contains(item.get("status").asString()));
         }
-        mvc.perform(get("/popups/{id}", hidden)).andExpect(status().isNotFound());
-        mvc.perform(get("/popups/{id}", ended)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/popups/{id}", hidden)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/popups/{id}", ended)).andExpect(status().isNotFound());
     }
 
     @Test

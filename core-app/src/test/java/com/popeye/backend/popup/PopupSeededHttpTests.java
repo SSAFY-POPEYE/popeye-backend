@@ -96,7 +96,7 @@ class PopupSeededHttpTests {
     // 파라미터를 생략하면 기본 크기 20으로 첫 페이지를 반환한다.
     @Test
     void returnsFirstPageWithDefaultSize() throws IOException, InterruptedException {
-        JsonNode page = getPage("/popups", 200);
+        JsonNode page = getPage("/api/popups", 200);
 
         assertPageMetadata(page, 0, DEFAULT_SIZE, Math.ceilDiv(expectedIds.size(), DEFAULT_SIZE));
         assertThat(popupIds(page)).containsExactlyElementsOf(expectedIds.subList(0, DEFAULT_SIZE));
@@ -110,14 +110,14 @@ class PopupSeededHttpTests {
         Set<String> statuses = new HashSet<>();
 
         for (int number = 0; number < totalPages; number++) {
-            JsonNode page = getPage("/popups?page=" + number + "&size=" + size, 200);
+            JsonNode page = getPage("/api/popups?page=" + number + "&size=" + size, 200);
             assertPageMetadata(page, number, size, totalPages);
             assertThat(popupIds(page)).as("page=%s, size=%s", number, size).containsExactlyElementsOf(
                     expectedIds.subList(number * size, Math.min((number + 1) * size, expectedIds.size())));
             page.required("data").required("items").forEach(popup -> statuses.add(popup.required("status").asString()));
         }
 
-        JsonNode beyondLast = getPage("/popups?page=" + totalPages + "&size=" + size, 200);
+        JsonNode beyondLast = getPage("/api/popups?page=" + totalPages + "&size=" + size, 200);
         assertPageMetadata(beyondLast, totalPages, size, totalPages);
         assertThat(popupIds(beyondLast)).isEmpty();
         // 시드에 남은 자리라도 슬롯이 이미 시작했으면 검증 시각에 따라 매진으로 표시될 수 있다.
@@ -129,7 +129,7 @@ class PopupSeededHttpTests {
     @ParameterizedTest(name = "page={0}")
     @ValueSource(ints = {10_000, Integer.MAX_VALUE})
     void returnsEmptyContentForLargePageNumbers(int pageNumber) throws IOException, InterruptedException {
-        JsonNode page = getPage("/popups?page=" + pageNumber + "&size=20", 200);
+        JsonNode page = getPage("/api/popups?page=" + pageNumber + "&size=20", 200);
 
         assertPageMetadata(page, pageNumber, 20, Math.ceilDiv(expectedIds.size(), 20));
         assertThat(popupIds(page)).isEmpty();
@@ -138,7 +138,7 @@ class PopupSeededHttpTests {
     // 최대 페이지 크기를 넘긴 요청은 HTTP 400 오류를 반환한다.
     @Test
     void rejectsSizeAboveMaximum() throws IOException, InterruptedException {
-        JsonNode error = getPage("/popups?size=" + (MAX_SIZE + 1), 400);
+        JsonNode error = getPage("/api/popups?size=" + (MAX_SIZE + 1), 400);
 
         assertThat(error.required("code").asString()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.required("fieldErrors").required(0).required("field").asString()).isEqualTo("size");

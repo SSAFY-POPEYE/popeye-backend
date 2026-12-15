@@ -87,7 +87,7 @@ abstract class PopupCreateContractSupport {
     }
 
     ResultActions create(long memberId, String key, Map<String, Object> body) throws Exception {
-        return mvc.perform(post("/host/popups").header("Authorization", "Bearer " + token(memberId))
+        return mvc.perform(post("/api/host/popups").header("Authorization", "Bearer " + token(memberId))
                 .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsString(body)));
     }

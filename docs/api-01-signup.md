@@ -2,7 +2,7 @@
 
 - 요구사항: API-01 / FN-01
 - 연결 이슈: [#9](https://github.com/SSAFY-POPEYE/popeye-backend/issues/9)
-- 경로: `POST /auth/signup` (`/api` 접두사 없음)
+- 경로: `POST /api/auth/signup`
 - 권한: 인증 없이 요청 가능
 - 요청: `Content-Type: application/json`
 
