@@ -55,7 +55,7 @@ public class PopupCreateController {
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED")
     @ApiResponse(responseCode = "401", description = "UNAUTHORIZED")
     @ApiResponse(responseCode = "409", description = "IDEMPOTENCY_KEY_REUSED: 같은 키의 다른 내용, "
-            + "REQUEST_IN_PROGRESS: 같은 회원·키의 제출 처리 중",
+            + "REQUEST_IN_PROGRESS: 같은 회원·키의 제출 처리 중. 변경 요청을 반복하지 않고 API-16으로 결과 확인",
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
     @ApiResponse(responseCode = "503", description = "일시적 DB 실패. 빈 본문, Retry-After: 1", content = @Content)
     ResponseEntity<?> create(@AuthenticationPrincipal MemberPrincipal member,
@@ -94,7 +94,7 @@ public class PopupCreateController {
 
     @ExceptionHandler(PopupCreationInProgress.class)
     ResponseEntity<PopupValidationError> inProgress() {
-        return error(409, "REQUEST_IN_PROGRESS", "같은 요청을 처리 중이에요. 잠시 후 같은 키로 다시 시도해 주세요.", List.of());
+        return error(409, "REQUEST_IN_PROGRESS", "등록을 처리하고 있어요. 관리 중인 팝업 목록에서 결과를 확인해 주세요.", List.of());
     }
 
     @ExceptionHandler(PopupCreateService.UnknownOwner.class)

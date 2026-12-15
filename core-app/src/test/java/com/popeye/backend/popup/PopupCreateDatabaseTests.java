@@ -310,8 +310,8 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
                 .andExpect(jsonPath("$.data.timeSlots[0].endsAt").value("2030-06-04T00:00:00+09:00"));
     }
 
-    @Test void replayPreservesOriginalCreatedAtAndMatchesPersistedCreationInstant() throws Exception {
-        // Given: compare the database creation time, without assuming an application/DB clock implementation.
+    @Test void replayPreservesOriginalCreatedAtAndMatchesPersistedCreationTimeTruncatedToSeconds() throws Exception {
+        // Given: the response drops fractional seconds from the persisted database creation time.
         String key = UUID.randomUUID().toString();
         var body = validBody();
         var first = create(owner, key, body).andExpect(status().isCreated()).andReturn();
@@ -328,9 +328,9 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         assertEquals(firstJson, replayJson, "Replay must return the original creation timestamp and identifier");
         assertEquals(savedId, id(replay));
         var createdAt = java.time.OffsetDateTime.parse(replayJson.path("data").path("createdAt").asString()).toInstant();
-        var actualEpoch = java.math.BigDecimal.valueOf(createdAt.getEpochSecond())
-                .add(java.math.BigDecimal.valueOf(createdAt.getNano(), 9));
-        assertEquals(0, savedEpoch.compareTo(actualEpoch));
+        var expectedCreatedAt = java.time.Instant.ofEpochSecond(
+                savedEpoch.setScale(0, java.math.RoundingMode.FLOOR).longValueExact());
+        assertEquals(expectedCreatedAt, createdAt, "Response must truncate DB fractional seconds without rounding");
         assertEquals(1, count(owner)); assertEquals(2, slotCount(owner)); assertEquals(1, requestCount(owner));
     }
 

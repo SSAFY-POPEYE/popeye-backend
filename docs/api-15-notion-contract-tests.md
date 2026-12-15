@@ -24,7 +24,7 @@
 | --- | --- |
 | 신규 등록 | 201, 최상위 code/data, data에 문자열 popupId와 오프셋 포함 createdAt만 반환 |
 | 완료 후 재전송 | 200, 최초 ID와 createdAt을 보존. 응답 시각을 새 생성 시각으로 쓰지 않음 |
-| 생성 시각 | DB에 저장된 팝업 생성 시각과 같은 절대 시각. JSON 표현의 특정 오프셋을 강제하지 않음 |
+| 생성 시각 | DB에 저장된 팝업 생성 시각의 소수 초를 버린 값과 일치. 반올림하지 않으며 JSON 표현의 특정 오프셋을 강제하지 않음. 최초·재전송 응답은 동일 |
 | 같은 키·다른 내용 | 409 IDEMPOTENCY_KEY_REUSED, 원래 팝업·시간대·성공 기록 보존 |
 | 동일 제출 처리 중 | 409 REQUEST_IN_PROGRESS. 완료된 결과의 200 재전송과 구별 |
 | 다른 키 | 같은 내용이라도 별도 등록 |
@@ -47,7 +47,7 @@
 | --- | --- |
 | PopupCreateContractSupport | 실제 경로·JWT 유지. 공통 JSON 오류 형태, no-store, 세션·쿠키 미생성을 검사 |
 | PopupCreateDatabaseTests | 새 성공 래퍼·문자열 ID·createdAt, IDEMPOTENCY_KEY_REUSED 전환. 완료 후 재전송·서로 다른 회원/키·동시성·입력 상한·공개 조회 연계·전체 롤백 검증 유지 |
-| PopupCreateDatabaseTests 추가 사례 | DB 생성 시각과 응답 비교, 시계 이동 후 최초 전체 응답 보존, 이름/설명/정원 변경 충돌, 처리 중 중복 409, USER 및 소유자 위조 거절 후 같은 키 재시도 |
+| PopupCreateDatabaseTests 추가 사례 | DB 생성 시각을 초 단위로 절삭한 값과 응답 비교, 시계 이동 후 최초 전체 응답 보존, 이름/설명/정원 변경 충돌, 처리 중 중복 409, USER 및 소유자 위조 거절 후 같은 키 재시도 |
 | PopupCreateValidationTests | 공통 오류 계약 추가, Idempotency-Key 복수 헤더 거절 및 저장소 미호출, 무인증 시 입력 해석/저장소 접근 금지 강화 |
 | PopupOpenApiTests | 201·200 성공 스키마의 code/data/popupId/createdAt 문서 검증. Java 클래스명에 고정하지 않고 스키마 참조를 따라감 |
 
@@ -113,3 +113,9 @@
 - API-15 fixture 회원과 생성 결과 기록이 모두 0건임을 확인하고 전용 스키마를 삭제했다. 임시 MySQL을 정상 종료하고 실행용 RSA 키를 정리했다.
 
 현재는 TDD Red이며 기능 구현 완료가 아니다. 테스트 변경은 로컬 체크아웃에 있고 커밋·push·PR은 진행하지 않았다.
+
+## 생성 시각 초 단위 정책 후속 검증
+
+사용자 확정에 따라 `PopupCreateDatabaseTests`의 생성 시각 기대값을 DB epoch의 소수 부분을 버린 Instant로 변경했다. 응답 자체를 절삭해서 비교하지 않으므로 소수 초가 남은 응답은 실패한다. 최초·재전송 전체 JSON 응답의 동일성 검증은 유지한다.
+
+테스트 작성 세션의 격리 MySQL에서 `:core-app:test --tests com.popeye.backend.popup.PopupCreateDatabaseTests --offline --no-daemon`을 실행했다. 21건 중 20건 통과, 1건 실패다. 최초·재전송 응답 동일성은 통과했으나 당시 응답이 `2026-12-15T12:44:39.231207Z`에 해당하는 소수 초를 포함하여 기대값 `2026-12-15T12:44:39Z`와 달랐다. 해당 세션은 기능 코드를 수정하지 않았다. 개인 실행 설정·로그 위치와 이후 Green 결과는 구현 PR의 테스트 항목을 참고한다. 전용 스키마와 임시 MySQL은 검증 후 정리했다.
