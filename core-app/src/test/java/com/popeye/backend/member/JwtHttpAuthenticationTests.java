@@ -187,7 +187,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @Test
     void validHeaderTokenAllowsPostWithoutSessionOrCsrfToken() throws Exception {
         // Given / When / Then
-        var result = mvc.perform(post("/host/popups").header("Authorization", "Bearer " + issuer.issue(42))
+        var result = mvc.perform(post("/__authentication_probe/post").header("Authorization", "Bearer " + issuer.issue(42))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.memberId").value(42)).andReturn();
         assertNull(result.getRequest().getSession(false));
@@ -323,6 +323,19 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @TestConfiguration(proxyBeanMethods = false)
     static class Probes {
         @Bean ProbeController authenticationProbeController() { return new ProbeController(); }
+        // Keep identity propagation separate from API-15's real registration mapping.
+        @Bean
+        @org.springframework.core.annotation.Order(0)
+        @org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
+                type = org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
+        org.springframework.security.web.SecurityFilterChain postProbeSecurity(
+                org.springframework.security.config.annotation.web.builders.HttpSecurity http,
+                AccessTokenVerifier verifier) throws Exception {
+            var path = org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+                    .withDefaults().matcher("/__authentication_probe/post");
+            return com.popeye.auth.JwtHttpSecurity.build(http.securityMatcher(path), verifier, ORIGIN,
+                    request -> false, path);
+        }
     }
 
     @RestController
@@ -333,7 +346,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         Map<String, Object> get(@AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);
         }
-        @PostMapping("/host/popups")
+        @PostMapping("/__authentication_probe/post")
         Map<String, Object> post(@RequestBody Map<String, Object> body,
                                 @AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);
