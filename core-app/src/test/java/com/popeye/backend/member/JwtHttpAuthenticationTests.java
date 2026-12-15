@@ -341,7 +341,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @RestController
     static class ProbeController {
         final AtomicInteger calls = new AtomicInteger();
-        @GetMapping({"/host/popups", "/host/popups/{id}",
+        @GetMapping({"/host/popups/{id}",
                 "/__authentication_probe/unclassified"})
         Map<String, Object> get(@AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);
