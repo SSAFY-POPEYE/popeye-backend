@@ -1,5 +1,6 @@
 package com.popeye.backend.member;
 
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -12,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -65,6 +67,24 @@ class LoginApiTests extends LoginContractSupport {
                 .andReturn().getResponse();
         // Then
         assertLoginResponse(JSON.readTree(response.getContentAsString()));
+    }
+
+    @Test
+    void returnsStoredAdminRoleOnLogin() throws Exception {
+        jdbc.sql("UPDATE users SET role = 'ADMIN' WHERE id = ?").param(memberId).update();
+
+        login(credentials(email, PASSWORD)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.member.role").value("ADMIN"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"admin", "ADMIN ", "HOST"})
+    void databaseRejectsInvalidRoles(String role) {
+        var exception = assertThrows(DataAccessException.class,
+                () -> jdbc.sql("UPDATE users SET role = ? WHERE id = ?").param(role).param(memberId).update());
+
+        var cause = assertInstanceOf(SQLException.class, exception.getMostSpecificCause());
+        assertEquals(3819, cause.getErrorCode(), "MySQL check constraint violation");
     }
 
     @ParameterizedTest
@@ -148,6 +168,7 @@ class LoginApiTests extends LoginContractSupport {
         login(credentials(registeredEmail, PASSWORD)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.member.memberId").value(registeredId))
                 .andExpect(jsonPath("$.member.name").value("가입회원"))
+                .andExpect(jsonPath("$.member.role").value("USER"))
                 .andExpect(jsonPath("$.accessToken").isNotEmpty());
     }
 
@@ -214,8 +235,9 @@ class LoginApiTests extends LoginContractSupport {
         assertNotNull(member);
         assertEquals(memberId, member.get("memberId").asLong());
         assertEquals(NAME, member.get("name").asString());
+        assertEquals("USER", member.path("role").asString());
         assertEquals(2, response.size(), "Success response must contain only accessToken and member");
-        assertEquals(2, member.size(), "Member response must not expose password or personal data");
+        assertEquals(3, member.size(), "Member response must contain only memberId, name, and role");
     }
 
     private void assertStoredMemberUnchanged() {
