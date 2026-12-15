@@ -218,7 +218,7 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
     void realApi15RegistrationAppearsImmediatelyAndReadsDoNotChangeStoredRows() throws Exception {
         // Given: a real registration, not a fake controller or direct creation-service stub.
         var created = create(owner, UUID.randomUUID().toString(), validBody()).andExpect(status().isCreated()).andReturn();
-        String id = JSON.readTree(created.getResponse().getContentAsString()).get("popupId").asString();
+        String id = JSON.readTree(created.getResponse().getContentAsString()).get("data").get("popupId").asString();
         var before = snapshot();
         // When / Then
         var first = data(owner, 0, 20);

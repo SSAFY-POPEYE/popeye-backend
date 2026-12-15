@@ -1,5 +1,6 @@
 package com.popeye.backend.popup.controller;
 
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -8,6 +9,8 @@ import com.popeye.web.ApiController;
 import com.popeye.auth.MemberPrincipal;
 import com.popeye.backend.common.OpenApiConfig;
 import com.popeye.backend.popup.dto.PopupCreateRequest;
+import com.popeye.backend.popup.dto.PopupCreateResponse;
+import com.popeye.backend.popup.domain.PopupCreationInProgress;
 import com.popeye.backend.popup.dto.PopupValidationError;
 import com.popeye.backend.popup.dto.PopupValidationError.FieldError;
 import com.popeye.backend.popup.service.PopupCreateService;
@@ -33,6 +36,8 @@ import tools.jackson.databind.JsonNode;
 
 @ApiController
 public class PopupCreateController {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
     private final PopupCreateService service;
     public PopupCreateController(PopupCreateService service) { this.service = service; }
 
@@ -44,11 +49,14 @@ public class PopupCreateController {
                     schema = @Schema(type = "string", format = "uuid")),
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
                     content = @Content(schema = @Schema(implementation = PopupCreateRequest.class))))
-    @ApiResponse(responseCode = "201", description = "신규 팝업 등록", content = @Content(schema = @Schema(implementation = Created.class)))
-    @ApiResponse(responseCode = "200", description = "동일 요청 재전송", content = @Content(schema = @Schema(implementation = Created.class)))
+    @ApiResponse(responseCode = "201", description = "신규 팝업 등록", content = @Content(schema = @Schema(implementation = PopupCreateResponse.class)))
+    @ApiResponse(responseCode = "200", description = "완료된 동일 요청 재전송. 최초 생성 시각을 보존합니다.",
+            content = @Content(schema = @Schema(implementation = PopupCreateResponse.class)))
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED")
     @ApiResponse(responseCode = "401", description = "UNAUTHORIZED")
-    @ApiResponse(responseCode = "409", description = "IDEMPOTENCY_KEY_CONFLICT")
+    @ApiResponse(responseCode = "409", description = "IDEMPOTENCY_KEY_REUSED: 같은 키의 다른 내용, "
+            + "REQUEST_IN_PROGRESS: 같은 회원·키의 제출 처리 중",
+            content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
     @ApiResponse(responseCode = "503", description = "일시적 DB 실패. 빈 본문, Retry-After: 1", content = @Content)
     ResponseEntity<?> create(@AuthenticationPrincipal MemberPrincipal member,
             @RequestBody(required = false) JsonNode body, HttpServletRequest http) {
@@ -65,7 +73,8 @@ public class PopupCreateController {
         var request = PopupCreateValidation.parse(body);
         var result = service.create(member.memberId(), key, request);
         return ResponseEntity.status(result.created() ? 201 : 200).cacheControl(CacheControl.noStore())
-                .body(new Created(Long.toString(result.popupId())));
+                .body(PopupCreateResponse.of(result.popupId(),
+                        result.createdAt().atZone(SEOUL).toOffsetDateTime()));
     }
 
     @ExceptionHandler(PopupCreateValidation.Invalid.class)
@@ -80,7 +89,12 @@ public class PopupCreateController {
 
     @ExceptionHandler(PopupCreateService.Conflict.class)
     ResponseEntity<PopupValidationError> conflict() {
-        return error(409, "IDEMPOTENCY_KEY_CONFLICT", "같은 키로 다른 요청을 등록할 수 없어요.", List.of());
+        return error(409, "IDEMPOTENCY_KEY_REUSED", "같은 키로 다른 요청을 등록할 수 없어요.", List.of());
+    }
+
+    @ExceptionHandler(PopupCreationInProgress.class)
+    ResponseEntity<PopupValidationError> inProgress() {
+        return error(409, "REQUEST_IN_PROGRESS", "같은 요청을 처리 중이에요. 잠시 후 같은 키로 다시 시도해 주세요.", List.of());
     }
 
     @ExceptionHandler(PopupCreateService.UnknownOwner.class)
@@ -98,6 +112,4 @@ public class PopupCreateController {
     private static ResponseEntity<PopupValidationError> error(int status, String code, String message, List<FieldError> fields) {
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(new PopupValidationError(code, message, fields));
     }
-
-    public record Created(String popupId) {}
 }

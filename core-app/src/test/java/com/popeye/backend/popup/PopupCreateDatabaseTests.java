@@ -76,9 +76,14 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
 
     String id(MvcResult result) throws Exception {
         var json = JSON.readTree(result.getResponse().getContentAsString());
-        assertEquals(1, json.size(), "Creation response contains popupId only");
-        assertTrue(json.get("popupId").isString());
-        String value = json.get("popupId").asString();
+        assertEquals("POPUP_CREATED", json.path("code").asString());
+        assertEquals(2, json.size(), "Creation response contains code and data only");
+        var data = json.path("data");
+        assertEquals(2, data.size(), "Creation data contains popupId and createdAt only");
+        assertTrue(data.path("popupId").isString());
+        assertTrue(data.path("createdAt").isString());
+        assertDoesNotThrow(() -> java.time.OffsetDateTime.parse(data.path("createdAt").asString()));
+        String value = data.path("popupId").asString();
         assertTrue(value.matches("[1-9][0-9]*"));
         return value;
     }
@@ -193,7 +198,7 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         body.put("name", "Different Popup");
         // When / Then
         create(owner, key, body).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"))
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"))
                 .andExpect(jsonPath("$.fieldErrors").isEmpty());
         assertEquals("Summer Popup", jdbc.sql("SELECT name FROM popups WHERE id=?")
                 .param(Long.parseLong(popupId)).query(String.class).single());
@@ -227,11 +232,14 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         var ids = new HashSet<String>(); int created = 0;
         for (var result : results) {
             int actual = result.getResponse().getStatus();
-            assertTrue(actual == 201 || actual == 200, "Completed replay actual status=" + actual);
+            assertTrue(actual == 201 || actual == 200 || actual == 409, "Concurrent request actual status=" + actual);
             if (actual == 201) created++;
-            ids.add(id(result));
+            if (actual == 409) {
+                assertEquals("REQUEST_IN_PROGRESS", JSON.readTree(result.getResponse().getContentAsString()).path("code").asString());
+            } else ids.add(id(result));
         }
         assertEquals(1, created); assertEquals(1, ids.size()); assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
+        assertTrue(ids.contains(id(create(owner, key, body).andExpect(status().isOk()).andReturn())));
     }
 
     @Test void simultaneousDifferentBodiesHaveOneWinnerAndOneConflict() throws Exception {
@@ -242,7 +250,8 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         // Then
         assertEquals(List.of(201,409), results.stream().map(r -> r.getResponse().getStatus()).sorted().toList());
         var conflict = results.stream().filter(r -> r.getResponse().getStatus() == 409).findFirst().orElseThrow();
-        assertEquals("IDEMPOTENCY_KEY_CONFLICT", JSON.readTree(conflict.getResponse().getContentAsString()).get("code").asString());
+        String conflictCode = JSON.readTree(conflict.getResponse().getContentAsString()).path("code").asString();
+        assertTrue(java.util.Set.of("IDEMPOTENCY_KEY_REUSED", "REQUEST_IN_PROGRESS").contains(conflictCode));
         assertEquals(1, count(owner)); assertEquals(2, slotCount(owner));
     }
 
@@ -299,6 +308,103 @@ class PopupCreateDatabaseTests extends PopupCreateContractSupport {
         mvc.perform(get("/api/popups/{id}", popupId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.operationEndDate").value("2030-06-03"))
                 .andExpect(jsonPath("$.data.timeSlots[0].endsAt").value("2030-06-04T00:00:00+09:00"));
+    }
+
+    @Test void replayPreservesOriginalCreatedAtAndMatchesPersistedCreationInstant() throws Exception {
+        // Given: compare the database creation time, without assuming an application/DB clock implementation.
+        String key = UUID.randomUUID().toString();
+        var body = validBody();
+        var first = create(owner, key, body).andExpect(status().isCreated()).andReturn();
+        var saved = jdbc.sql("SELECT id, UNIX_TIMESTAMP(created_at) AS created_epoch FROM popups WHERE owner_id=?")
+                .param(owner).query().singleRow();
+        String savedId = saved.get("id").toString();
+        var savedEpoch = new java.math.BigDecimal(saved.get("created_epoch").toString());
+        TEST_CLOCK.set(NOW.plusSeconds(60));
+        // When
+        var replay = create(owner, key, body).andExpect(status().isOk()).andReturn();
+        // Then
+        var firstJson = JSON.readTree(first.getResponse().getContentAsString());
+        var replayJson = JSON.readTree(replay.getResponse().getContentAsString());
+        assertEquals(firstJson, replayJson, "Replay must return the original creation timestamp and identifier");
+        assertEquals(savedId, id(replay));
+        var createdAt = java.time.OffsetDateTime.parse(replayJson.path("data").path("createdAt").asString()).toInstant();
+        var actualEpoch = java.math.BigDecimal.valueOf(createdAt.getEpochSecond())
+                .add(java.math.BigDecimal.valueOf(createdAt.getNano(), 9));
+        assertEquals(0, savedEpoch.compareTo(actualEpoch));
+        assertEquals(1, count(owner)); assertEquals(2, slotCount(owner)); assertEquals(1, requestCount(owner));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"name", "description", "capacity"})
+    void changedContentUsesNotionKeyReuseCodeAndKeepsOriginalAggregate(String field) throws Exception {
+        // Given: do not parse success first, so the conflict code can be checked independently of its wrapper.
+        String key = UUID.randomUUID().toString();
+        var body = validBody();
+        create(owner, key, body).andExpect(status().isCreated());
+        if (field.equals("capacity")) slots(body).getFirst().put("capacity", 51);
+        else body.put(field, "Changed value");
+        // When / Then
+        create(owner, key, body).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+        assertEquals("Summer Popup", jdbc.sql("SELECT name FROM popups WHERE owner_id=?")
+                .param(owner).query(String.class).single());
+        assertEquals("First line\nSecond line", jdbc.sql("SELECT description FROM popups WHERE owner_id=?")
+                .param(owner).query(String.class).single());
+        assertEquals(List.of(50, 10), jdbc.sql("SELECT capacity FROM popup_slots s JOIN popups p ON p.id=s.popup_id "
+                + "WHERE p.owner_id=? ORDER BY s.starts_at").param(owner).query(Integer.class).list());
+        assertEquals(1, count(owner)); assertEquals(2, slotCount(owner)); assertEquals(1, requestCount(owner));
+    }
+
+    @Test void duplicateWhileFirstRequestIsHeldReturnsRequestInProgressBeforeCommit() throws Exception {
+        // Given: hold the real first transaction after aggregate writes and before success-result storage.
+        String key = UUID.randomUUID().toString();
+        var body = validBody();
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            entered.countDown();
+            assertTrue(release.await(10, TimeUnit.SECONDS), "Test must release the first transaction");
+            return invocation.callRealMethod();
+        }).when(repository).record(eq(owner), any(), anyString(), anyLong());
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var firstRequest = pool.submit(() -> create(owner, key, body).andExpect(status().isCreated()).andReturn());
+            java.util.concurrent.Future<MvcResult> duplicate = null;
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS), "First request must reach result storage");
+                assertEquals(0, count(owner), "Uncommitted aggregate must not be visible from another connection");
+                // When
+                duplicate = pool.submit(() -> create(owner, key, body).andReturn());
+                MvcResult response;
+                try { response = duplicate.get(2, TimeUnit.SECONDS); }
+                catch (java.util.concurrent.TimeoutException exception) {
+                    throw new AssertionError("An in-progress duplicate must return 409 REQUEST_IN_PROGRESS while the first request is held", exception);
+                }
+                // Then
+                assertEquals(409, response.getResponse().getStatus());
+                assertEquals("REQUEST_IN_PROGRESS", JSON.readTree(response.getResponse().getContentAsString()).path("code").asString());
+                assertEquals(0, count(owner));
+            } finally {
+                release.countDown();
+                firstRequest.get(10, TimeUnit.SECONDS);
+                if (duplicate != null) duplicate.get(10, TimeUnit.SECONDS);
+            }
+        } finally { release.countDown(); reset(repository); }
+        assertEquals(1, count(owner)); assertEquals(2, slotCount(owner)); assertEquals(1, requestCount(owner));
+        create(owner, key, body).andExpect(status().isOk());
+    }
+
+    @Test void userRoleCanCreateAndInvalidOwnerOverrideCannotChangeOwnership() throws Exception {
+        // Given
+        assertEquals("USER", jdbc.sql("SELECT role FROM users WHERE id=?").param(owner).query(String.class).single());
+        String key = UUID.randomUUID().toString();
+        var body = validBody();
+        body.put("ownerId", member());
+        // When / Then: preserve existing strict unknown-field policy; rejected input must not consume the key.
+        create(owner, key, body).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[*].field").value(org.hamcrest.Matchers.hasItem("ownerId")));
+        assertEquals(0, count(owner)); assertEquals(0, requestCount(owner));
+        create(owner, key, validBody()).andExpect(status().isCreated());
+        assertEquals(owner, jdbc.sql("SELECT owner_id FROM popups WHERE owner_id=?").param(owner).query(Long.class).single());
     }
 
     static List<MvcResult> simultaneous(List<Callable<MvcResult>> tasks) throws Exception {
