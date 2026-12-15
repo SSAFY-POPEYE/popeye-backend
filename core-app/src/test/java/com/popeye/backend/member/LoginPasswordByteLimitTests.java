@@ -42,7 +42,8 @@ class LoginPasswordByteLimitTests extends LoginContractSupport {
         // When / Then
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(Map.of("email", "member@example.test", "password", password))))
-                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
         verify(login).login(new LoginRequest("member@example.test", password));
         verifyNoInteractions(jdbc);
     }
@@ -60,7 +61,10 @@ class LoginPasswordByteLimitTests extends LoginContractSupport {
         // When / Then
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(Map.of("email", "member@example.test", "password", password))))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data").doesNotExist()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem("password")))
                 .andExpect(jsonPath("$.accessToken").doesNotExist());
         verifyNoInteractions(login, jdbc);

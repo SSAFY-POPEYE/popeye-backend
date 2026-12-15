@@ -124,7 +124,7 @@ Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유
 
 ### API-13·14 예약 조회 연동
 
-[Swagger UI](http://localhost:8080/swagger-ui.html)의 `reservation` 그룹에서 **Authorize**를 눌러 로그인 응답의 `accessToken`을 입력합니다. 두 GET은 `Authorization: Bearer <accessToken>`만 사용합니다. [예약 OpenAPI JSON](http://localhost:8080/v3/api-docs/reservation)
+[Swagger UI](http://localhost:8080/swagger-ui.html)의 `reservation` 그룹에서 **Authorize**를 눌러 로그인 응답의 `data.accessToken`을 입력합니다. 두 GET은 `Authorization: Bearer <accessToken>`만 사용합니다. [예약 OpenAPI JSON](http://localhost:8080/v3/api-docs/reservation)
 
 | API | 경로 | 성공 |
 | --- | --- | --- |

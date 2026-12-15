@@ -1,12 +1,12 @@
 # JWT HTTP 인증
 
 - 요구사항: AUTH-HTTP-001 / 이슈 #25
-- 로그인 JWT 발급·응답, RS256과 6개 클레임, 허용 시계 오차 30초를 유지한다. 비밀번호 검증은 [bcrypt 전환](bcrypt-password-hash.md)의 API-01·02 정책을 따른다.
+- 로그인 JWT 발급, RS256과 6개 클레임, 허용 시계 오차 30초를 유지한다. 로그인 응답 구조는 [API-02](api-02-login.md), 비밀번호 검증은 [bcrypt 전환](bcrypt-password-hash.md)의 API-01·02 정책을 따른다.
 - 보호 API의 HTTP 요청을 인증한다. 예약·팝업 소유권과 입장 토큰은 각 업무에서 별도로 검증한다.
 
 ## 요청과 회원 식별
 
-보호 API에는 `Authorization: Bearer <accessToken>` 헤더를 하나만 보낸다. 쿠키, 쿼리 `access_token`, JSON `accessToken`으로는 인증하지 않는다. 중복 헤더, 잘못된 방식·형식, 만료·변조 토큰은 거절한다.
+로그인 응답의 `data.accessToken`을 읽어 보호 API에 `Authorization: Bearer <accessToken>` 헤더를 하나만 보낸다. 쿠키, 쿼리 `access_token`, JSON `accessToken`으로는 인증하지 않는다. 중복 헤더, 잘못된 방식·형식, 만료·변조 토큰은 거절한다.
 
 공개키로 서명·알고리즘·토큰 종류·필수 클레임·발급자·대상·시간을 모두 검증한 뒤에만 `sub`를 회원 ID로 사용한다. 인증 과정에서 회원 DB·Redis를 조회하지 않는다.
 

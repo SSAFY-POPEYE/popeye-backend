@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 import com.popeye.web.ApiController;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -43,14 +44,16 @@ class LoginController {
     @PostMapping("/auth/login")
     @Operation(operationId = "login", summary = "API-02 로그인",
             description = "이메일과 bcrypt cost 10 비밀번호를 확인하고 RS256 JWT를 발급합니다. "
+                    + "LOGIN_COMPLETED와 data 안에 토큰·Bearer·실제 유효 초·회원 정보를 반환합니다. 회원 ID는 문자열입니다. "
                     + "성공한 반복 요청은 매번 새 토큰을 받습니다. "
                     + "인스턴스별 처리 한도를 넘으면 대기 없이 503을 반환합니다. "
                     + "실제 JWT 유효기간과 운영 처리 한도는 미정이며 외부 설정으로 공급합니다.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "로그인 성공",
-                content = @Content(mediaType = "application/json", schema = @Schema(implementation = LoginService.LoginResponse.class),
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = LoginResponse.class),
                         examples = @ExampleObject(value = """
-                                {"accessToken":"<RS256 JWT>","member":{"memberId":1,"name":"가입회원","role":"USER"}}
+                                {"code":"LOGIN_COMPLETED","data":{"accessToken":"<RS256 JWT>","tokenType":"Bearer",
+                                "expiresInSeconds":120,"member":{"memberId":"1","name":"가입회원","role":"USER"}}}
                                 """))),
         @ApiResponse(responseCode = "400", description = "필수값·형식·JSON 타입 오류. 식별 가능한 필드를 fieldErrors에 반환",
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
@@ -61,10 +64,10 @@ class LoginController {
         @ApiResponse(responseCode = "503", description = "동시 로그인 처리 한도 초과. 빈 본문, Retry-After 생략. 기존 공통 규칙으로 재시도",
                 content = @Content)
     })
-    ResponseEntity<LoginService.LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+    ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         if (!slots.tryAcquire()) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         try {
-            return ResponseEntity.ok(service.login(request));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(LoginResponse.from(service.login(request)));
         } finally {
             slots.release();
         }
@@ -75,7 +78,7 @@ class LoginController {
         var errors = exception.getBindingResult().getFieldErrors().stream()
                 .map(error -> new FieldError(error.getField(), error.getDefaultMessage()))
                 .sorted(Comparator.comparing(FieldError::field)).toList();
-        return ResponseEntity.badRequest().body(new ErrorResponse(
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(new ErrorResponse(
                 "VALIDATION_FAILED", "로그인 입력값을 확인해 주세요.", errors));
     }
 
@@ -90,13 +93,13 @@ class LoginController {
                 break;
             }
         }
-        return ResponseEntity.badRequest().body(new ErrorResponse(
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(new ErrorResponse(
                 "VALIDATION_FAILED", "로그인 입력값을 확인해 주세요.", errors));
     }
 
     @ExceptionHandler(LoginService.LoginFailedException.class)
     ResponseEntity<ErrorResponse> loginFailed() {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).cacheControl(CacheControl.noStore()).body(new ErrorResponse(
                 "LOGIN_FAILED", "이메일 또는 비밀번호가 맞지 않아요", List.of()));
     }
 

@@ -240,7 +240,7 @@ class ReservationApiTests {
                 {"email":"%s","password":"Example!123"}
                 """.formatted(email))).andExpect(status().isOk()).andReturn().getResponse();
         return new Member(JSON.readTree(signup.getContentAsString()).path("data").path("memberId").asLong(),
-                "Bearer " + JSON.readTree(login.getContentAsString()).path("accessToken").asString());
+                "Bearer " + JSON.readTree(login.getContentAsString()).path("data").path("accessToken").asString());
     }
 
     private void insertSlot(long slot, int capacity) {

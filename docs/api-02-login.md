@@ -1,7 +1,8 @@
 # API-02 로그인
 
 - 관련 요구사항: API-02 / FN-02 / UC-02
-- 연결 이슈: [#15](https://github.com/SSAFY-POPEYE/popeye-backend/issues/15)
+- 기준 명세: [Notion API 명세서](https://app.notion.com/p/API-42f19c9b9e0b808e8063e4ef13c00033)의 공통 규칙과 API-02
+- 연결 이슈: [#66](https://github.com/SSAFY-POPEYE/popeye-backend/issues/66)
 - 경로: `POST /api/auth/login`
 - 권한: 인증 없이 요청 가능
 - 요청: `Content-Type: application/json`
@@ -21,16 +22,23 @@
 
 ## 응답
 
-성공 시 `200`을 반환한다. 같은 회원이 같은 시각에 반복 로그인해도 새 UUID와 토큰을 발급한다. 로그인 전 화면 복귀는 프론트가 처리한다.
+성공 시 `200`을 반환한다. 성공·400·401은 `application/json`과 명시적인 `Cache-Control: no-store`를 사용하며 세션·쿠키를 생성하지 않는다. 같은 회원이 같은 시각에 반복 로그인해도 새 UUID와 토큰을 발급한다. 로그인 전 화면 복귀는 프론트가 처리한다.
 
 ```json
 {
-  "accessToken": "<JWT>",
-  "member": { "memberId": 1, "name": "가입회원", "role": "USER" }
+  "code": "LOGIN_COMPLETED",
+  "data": {
+    "accessToken": "<JWT>",
+    "tokenType": "Bearer",
+    "expiresInSeconds": 120,
+    "member": { "memberId": "1", "name": "가입회원", "role": "USER" }
+  }
 }
 ```
 
-`member.role`은 DB에 저장된 회원 역할이다. 일반 회원은 `USER`, 서비스 관리자는 `ADMIN`이다. 기존 회원과 신규 가입자의 기본값은 `USER`이며, 관리자 역할은 지정된 계정에 DB에서 부여한다.
+최상위는 code/data, data는 accessToken/tokenType/expiresInSeconds/member, member는 memberId/name/role만 포함한다. `data.member.memberId`는 JavaScript 안전 정수 범위를 넘는 값도 보존하도록 문자열로 반환한다. `data.member.role`은 DB에 저장된 회원 역할이다. 일반 회원은 `USER`, 서비스 관리자는 `ADMIN`이다. 기존 회원과 신규 가입자의 기본값은 `USER`이며, 관리자 역할은 지정된 계정에 DB에서 부여한다.
+
+`tokenType`은 `Bearer`다. `expiresInSeconds`는 JWT 발급기가 시작 시 검증한 실제 설정값을 사용하며 발급 JWT의 `exp-iat`와 같다. 위 120과 노션의 3600은 예시이며 운영 유효기간을 확정하는 값이 아니다. 유효기간을 응답만을 위해 별도로 파싱하거나 토큰을 추가 발급하지 않는다.
 
 | 상태 | 응답 |
 | --- | --- |
@@ -72,3 +80,11 @@
 로그인 테스트는 테스트용 PEM과 고정 Clock, TTL `120s`, 한도 `1`을 주입한다. 이 수치는 운영 정책이 아니다. 기존 회귀·시드 HTTP 테스트도 필수 설정이 필요하므로, CI는 `scripts/ci/prepare_auth_test_env.sh`로 저장소 밖의 임시 키와 같은 테스트 전용 설정을 공급한다.
 
 키와 필수 설정을 준비하고 새 앱이 로그인 요청을 받기 전에 Flyway 마이그레이션 `V9__add_user_role.sql`을 적용한다. 이전 PBKDF2 전용 JAR는 신규 bcrypt 계정을 검증할 수 없으므로 JAR만 되돌리는 방식은 로그인 호환 복구가 아니다. 적용 전 전제와 복구 방법은 [bcrypt 전환](bcrypt-password-hash.md)을 참고한다. 실행 명령과 Red/Green 결과는 PR 본문에 기록한다.
+
+## 응답 계약 전환
+
+- 프론트는 `code=LOGIN_COMPLETED`로 성공을 판단하고 `data.accessToken`, `data.member`를 읽어야 한다. 회원 ID는 숫자로 강제 변환하지 않는다.
+- 다른 API에는 `Authorization: Bearer <data.accessToken>` 헤더 하나를 보낸다. JWT 형식·서명·클레임·검증 정책은 바뀌지 않는다.
+- Swagger의 auth 그룹에서도 같은 응답 스키마를 확인할 수 있다. 외부 경로는 공통 설정의 `/api/auth/login`이다.
+- 이번 계약 전환에는 새 DB 마이그레이션·환경변수·의존성이 없다. 운영 JWT 유효기간·동시 처리 한도에는 기본값을 추가하지 않는다.
+- 서버와 프론트의 응답 참조를 함께 전환한다. 이전 서버로 복구하면 응답도 최상위 accessToken/member 및 숫자 ID로 돌아가므로 프론트 참조도 함께 맞춰야 한다.
