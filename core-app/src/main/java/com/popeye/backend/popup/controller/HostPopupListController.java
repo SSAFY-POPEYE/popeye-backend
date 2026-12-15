@@ -83,11 +83,18 @@ public class HostPopupListController {
     }
 
     private Integer parsePagination(String value, String field, int minimum, int maximum, List<FieldError> errors) {
+        String normalized = value.trim();
         final int number;
         try {
-            number = Integer.parseInt(value.trim());
+            number = Integer.parseInt(normalized);
         } catch (NumberFormatException exception) {
-            errors.add(new FieldError(field, "정수를 입력해 주세요."));
+            String reason = "정수를 입력해 주세요.";
+            if (normalized.matches("[+-]?[0-9]+")) {
+                reason = normalized.startsWith("-")
+                        ? minimum + " 이상의 정수를 입력해 주세요."
+                        : maximum + " 이하의 정수를 입력해 주세요.";
+            }
+            errors.add(new FieldError(field, reason));
             return null;
         }
         if (number < minimum) {
