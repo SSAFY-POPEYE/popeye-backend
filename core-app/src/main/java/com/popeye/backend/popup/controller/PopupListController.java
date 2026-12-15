@@ -2,11 +2,12 @@ package com.popeye.backend.popup.controller;
 
 import java.util.List;
 
-import com.popeye.web.ApiController;
+import com.popeye.backend.common.ApiErrorResponse;
 import com.popeye.backend.popup.dto.PopupListResponse;
 import com.popeye.backend.popup.dto.PopupValidationError;
 import com.popeye.backend.popup.dto.PopupValidationError.FieldError;
 import com.popeye.backend.popup.service.PopupListService;
+import com.popeye.web.ApiController;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -91,7 +92,12 @@ public class PopupListController {
                                   "message": "페이지 조회 조건을 확인해 주세요.",
                                   "fieldErrors": [{"field": "page", "reason": "0 이상의 정수를 입력해 주세요."}]
                                 }
-                                """)))
+                                """))),
+        @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
+                headers = @Header(name = HttpHeaders.CACHE_CONTROL,
+                        schema = @Schema(type = "string", example = "no-store")),
+                content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     ResponseEntity<?> listPopups(
             @Parameter(description = "0 이상의 페이지 번호. 생략하면 서버의 기본값을 사용합니다.")

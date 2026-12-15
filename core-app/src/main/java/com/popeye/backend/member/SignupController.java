@@ -4,8 +4,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import com.popeye.backend.common.ApiErrorResponse;
 import com.popeye.web.ApiController;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import tools.jackson.databind.exc.MismatchedInputException;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -43,7 +46,15 @@ class SignupController {
                         examples = @ExampleObject(value = "{\"code\":\"VALIDATION_FAILED\",\"message\":\"회원가입 입력값이 올바르지 않습니다.\",\"fieldErrors\":[{\"field\":\"birthDate\",\"reason\":\"생년월일은 오늘보다 이전이어야 합니다.\"}]}"))),
         @ApiResponse(responseCode = "409", description = "이미 가입된 이메일",
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
-                        examples = @ExampleObject(value = "{\"code\":\"EMAIL_DUPLICATED\",\"message\":\"이미 가입된 이메일이에요.\",\"fieldErrors\":[]}")))
+                        examples = @ExampleObject(value = "{\"code\":\"EMAIL_DUPLICATED\",\"message\":\"이미 가입된 이메일이에요.\",\"fieldErrors\":[]}"))),
+        @ApiResponse(responseCode = "415", description = "UNSUPPORTED_MEDIA_TYPE",
+                headers = @Header(name = HttpHeaders.CACHE_CONTROL,
+                        schema = @Schema(type = "string", example = "no-store")),
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResponse.class))),
+        @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
+                headers = @Header(name = HttpHeaders.CACHE_CONTROL,
+                        schema = @Schema(type = "string", example = "no-store")),
+                content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     ResponseEntity<SignupResponse> signup(@RequestBody SignupRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
