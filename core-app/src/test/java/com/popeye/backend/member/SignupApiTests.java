@@ -153,8 +153,7 @@ class SignupApiTests {
 
     static Stream<String> acceptedPasswords() {
         return Stream.of("12345678", "abcdefghijklmnop", "!@#$%^&*", "ABCDEFGH", "a".repeat(17),
-                "a".repeat(71), "a".repeat(72), "한".repeat(24), "😀".repeat(18), "비밀번호가나다라",
-                " padded pass ", "abcd efgh", "abcd\tefgh", "abcd\nefgh");
+                "a".repeat(71), "a".repeat(72), "😀".repeat(18), "a".repeat(68) + "😀");
     }
 
     @ParameterizedTest(name = "accepted password case {index}") @MethodSource("acceptedPasswords")
@@ -168,7 +167,24 @@ class SignupApiTests {
         String stored = jdbc.sql("SELECT password_hash FROM users WHERE email=?")
                 .param(EMAIL).query(String.class).single();
         assertTrue(BcryptTestPasswords.ENCODER.matches(password, stored));
-        if (!password.equals(password.strip())) assertFalse(BcryptTestPasswords.ENCODER.matches(password.strip(), stored));
+    }
+
+    @ParameterizedTest(name = "rejected signup password {index}")
+    @MethodSource("com.popeye.backend.member.SignupPasswordContractTests#rejected")
+    void rejectsInvalidPasswordWithoutSavingMember(String password, int bytes) throws Exception {
+        // Given
+        assertEquals(bytes, password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        var body = validRequest();
+        body.put("password", password);
+        long before = countMembers();
+        // When / Then
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(body)))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem("password")));
+        assertEquals(before, countMembers());
     }
 
     @ParameterizedTest @ValueSource(strings = {"FEMALE", "MALE", "UNDISCLOSED"})

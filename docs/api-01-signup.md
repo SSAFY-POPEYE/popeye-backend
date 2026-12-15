@@ -1,7 +1,8 @@
 # API-01 회원가입
 
 - 요구사항: API-01 / FN-01
-- 연결 이슈: [#9](https://github.com/SSAFY-POPEYE/popeye-backend/issues/9)
+- 기준 명세: [Notion API 명세서](https://app.notion.com/p/API-42f19c9b9e0b808e8063e4ef13c00033)의 공통 규칙과 API-01, 사용자 확정 비밀번호 정책
+- 연결 이슈: [#61](https://github.com/SSAFY-POPEYE/popeye-backend/issues/61), 제공 테스트 [#57](https://github.com/SSAFY-POPEYE/popeye-backend/issues/57)
 - 경로: `POST /api/auth/signup`
 - 권한: 인증 없이 요청 가능
 - 요청: `Content-Type: application/json`
@@ -10,16 +11,16 @@
 
 | 필드 | 필수 | 규칙 |
 | --- | --- | --- |
-| `email` | 예 | 앞뒤 공백 제거 후 이메일 형식, 최대 254자. 대소문자 무관 중복 불가. 기존 `@Email` 기준대로 `a@b`처럼 점 없는 도메인도 허용 |
-| `password` | 예 | 8~16자. ASCII 영문 대소문자·숫자·특수문자(`!`~`~`) 허용. 공백·한글·제어 문자 불가. 문자 종류 조합 의무 없음. 공백을 제거하거나 입력값을 변환하지 않음 |
+| `email` | 예 | 앞뒤 공백 제거 및 `Locale.ROOT` 소문자 정규화 후 이메일 형식 검사·저장, 최대 254자. 대소문자 무관 중복 불가. 기존 `@Email` 기준대로 `a@b`처럼 점 없는 도메인도 허용 |
+| `password` | 예 | 최소 8자, UTF-8 최대 72바이트. 한글(완성형·자모 포함), 공백 문자(탭·줄바꿈·NBSP·전각 공백 포함), 제어 문자(Cc), 서식 문자(Cf) 불가. 단일 이모지는 허용하지만 ZWJ(U+200D)를 포함한 조합 이모지는 거절. 문자 종류 조합 의무가 없으며 원문을 잘라내거나 변형하지 않음 |
 | `name` | 예 | 앞뒤 공백 제거 후 비어 있지 않은 최대 100자 |
 | `birthDate` | 예 | `YYYY-MM-DD` 형식의 실제 날짜. `Asia/Seoul` 기준 오늘보다 이전 |
 | `gender` | 예 | `FEMALE`, `MALE`, `UNDISCLOSED` 중 하나 |
 | `phone` | 예 | 하이픈 없는 ASCII 숫자 10~11자리. 전화번호 중복 제한 없음 |
 
-이메일의 대소문자 표기는 유지하고 DB의 `utf8mb4_0900_as_ci` UNIQUE 제약으로 중복을 판단한다. 전화번호·이메일의 소유 확인 절차는 이 API 범위에 포함되지 않는다.
+이메일은 소문자로 저장하며 DB의 `utf8mb4_0900_as_ci` UNIQUE 제약으로 동시 중복도 방지한다. 기존 이메일을 일괄 갱신하는 마이그레이션은 추가하지 않는다. 전화번호·이메일의 소유 확인 절차는 이 API 범위에 포함되지 않는다.
 
-비밀번호 입력 규칙은 [네이버 고객센터 안내](https://help.naver.com/service/5640/contents/1036?lang=ko)의 공개된 길이·허용 문자 기준을 적용한다. 네이버의 내부 안전도 진단기를 복제하지 않는다.
+모든 요청 필드는 JSON 문자열이어야 한다. 숫자·boolean·배열·객체를 문자열로 자동 변환하지 않는다. 비밀번호 검증 실패는 해시 계산·DB 작업 전에 400으로 반환한다. 노션의 8~128자 제안 대신 bcrypt와 호환되는 사용자 확정 정책을 사용한다.
 
 ```json
 {
@@ -34,10 +35,13 @@
 
 ## 응답
 
-성공 시 계정을 저장한 뒤 `201 Created`를 반환한다. 토큰을 발급하지 않으며 프론트는 로그인 화면으로 이동한다.
+성공 시 계정을 저장한 뒤 `201 Created`를 반환한다. 성공·400·409 응답에 `Cache-Control: no-store`를 명시한다. 토큰이나 쿠키를 발급하지 않으며 프론트는 로그인 화면으로 이동한다.
 
 ```json
-{ "memberId": 1 }
+{
+  "code": "SIGNUP_COMPLETED",
+  "data": { "memberId": "1" }
+}
 ```
 
 | 상태 | code | 동작 |
@@ -62,7 +66,7 @@ JSON 역직렬화는 첫 타입 오류에서 중단되므로 이후 필드 오�
 
 ## 비밀번호 저장
 
-Spring Security의 `BCryptPasswordEncoder`를 `$2B`, cost `10`으로 사용한다. 계정마다 무작위 salt를 생성하며 평문은 저장·응답하지 않는다. 회원가입의 ASCII 8~16자 정책은 유지한다.
+Spring Security의 `BCryptPasswordEncoder`를 `$2B`, cost `10`으로 사용한다. 계정마다 무작위 salt를 생성하며 평문은 저장·응답하지 않는다. 길이는 글자 수와 UTF-8 바이트 수를 함께 검사하며, 기존 ASCII·16자 상한은 제거한다. 예를 들어 ASCII 72자와 이모지 18개는 72바이트 경계 입력이다.
 
 `users.password_hash`에는 다음 형식의 raw bcrypt 해시 60자를 저장한다. `{bcrypt}` 접두사는 붙이지 않는다. 로그인(API-02)은 동일한 형식과 cost를 검증한다.
 
@@ -72,4 +76,10 @@ $2b$10$<salt와 해시 53자>
 
 기존 계정이 없다는 이슈 #41의 전제로 PBKDF2 호환 검증·이관·로그인 시 재해시는 제공하지 않는다. 기존 스키마의 길이 안에 저장되므로 DB 마이그레이션과 신규 환경변수는 없다. 기존 개발 데이터는 자동으로 삭제하지 않는다. 배포·복구의 해시 호환 제약은 [bcrypt 전환](bcrypt-password-hash.md)을 참고한다.
 
-검증 실행 기록과 테스트 파일 해시는 [PR #10](https://github.com/SSAFY-POPEYE/popeye-backend/pull/10)의 테스트 항목에서 관리한다.
+## 클라이언트 전환과 적용
+
+- 프론트는 기존 숫자 `memberId` 대신 `data.memberId` 문자열을 읽고, 성공 분기에 `code=SIGNUP_COMPLETED`를 사용한다. JavaScript 안전 정수 범위를 넘는 ID도 문자열로 보존한다.
+- 외부 경로는 공통 접두사가 반영된 `/api/auth/signup`이다. 컨트롤러 내부 매핑 `/auth/signup`과 공통 `@ApiController` 설정은 그대로 사용한다. 접두사·보안 경로·Swagger 그룹을 별도로 중복 설정하지 않는다.
+- 새 회원은 기존 DB 기본값인 `USER` 역할을 사용한다. 요청의 role로 관리자 권한을 부여하지 않는다. 성공 응답에는 회원 ID만 넣는다.
+- DB 스키마·환경변수·해시 형식은 바뀌지 않는다. 다만 이전 앱으로 복구하면 새 비밀번호의 일부 문자를 가입 시 거절할 수 있고 응답 구조도 이전 계약으로 돌아가므로 프론트도 함께 맞춰야 한다.
+- 로그인(API-02)의 응답 계약·JWT 정책·운영 설정은 이번 변경 범위에 포함하지 않는다. 검증 기록은 구현 PR의 테스트 항목에서 관리한다.
