@@ -19,9 +19,9 @@
 | 캐시 | 회원가입 컨트롤러의 명시적 no-store 없음 | 성공·400·409에 Cache-Control: no-store |
 | 필드 타입 | 기존 타입 오류 테스트는 객체 입력만 확인 | 모든 필수 문자열 필드에 숫자·boolean·배열·객체 거절 검증 |
 
-비밀번호는 노션의 8~128자 **제안**과 현재 bcrypt의 72바이트 한도가 충돌하여 사용자에게 확인했다. 사용자는 **bcrypt를 유지하고 명세를 수정**하기로 결정했다. 따라서 bcrypt cost 10을 유지하며 72바이트를 넘는 입력은 해시 계산·DB 작업 전에 password 필드 오류로 거절한다. 비밀번호를 잘라서 저장하거나 사전 해시로 변환하는 계약은 추가하지 않았다. 노션 페이지 자체는 이 세션에서 수정하지 않았다.
+비밀번호는 노션의 8~128자 **제안**과 현재 bcrypt의 72바이트 한도가 충돌하여 사용자에게 확인했다. 사용자는 **bcrypt를 유지하고 명세를 수정**하기로 결정했다. 따라서 bcrypt cost 10을 유지하며 72바이트를 넘는 입력은 해시 계산·DB 작업 전에 password 필드 오류로 거절한다. 비밀번호를 잘라서 저장하거나 사전 해시로 변환하는 계약은 추가하지 않았다. 테스트 작성 당시에는 노션 페이지를 수정하지 않았으며, 이후 PR #65 리뷰 반영 시 사용자 승인으로 노션 API-01의 password 행을 확정 정책과 동기화했다. 제어·서식 문자 및 ZWJ 조합 이모지 거절 정책의 검증은 해당 PR의 리뷰 반영 기록을 참고한다.
 
-이메일 254자·이름 100자 등 충돌하지 않는 기존 DB 경계, 전화번호 숫자 10~11자리와 앞자리 0 보존, 성별 FEMALE/MALE/UNDISCLOSED, 서울 기준 오늘 이전 생일 규칙을 유지한다. 비밀번호 문자 종류 조합 의무는 추가하지 않는다. 사용자의 후속 확정에 따라 한글(완성형·자모)과 공백(앞뒤·내부 공백, 탭·줄바꿈·유니코드 공백)은 거절한다. 이모지는 금지 대상에 포함하지 않고 UTF-8 72바이트 경계를 검증한다. 허용 입력은 원문 그대로 해시하며, 공백을 잘라서 가입시키지 않는다. 공통 /api 접두사를 적용하므로 최종 경로는 POST /api/auth/signup이다.
+이메일 254자·이름 100자 등 충돌하지 않는 기존 DB 경계, 전화번호 숫자 10~11자리와 앞자리 0 보존, 성별 FEMALE/MALE/UNDISCLOSED, 서울 기준 오늘 이전 생일 규칙을 유지한다. 비밀번호 문자 종류 조합 의무는 추가하지 않는다. 사용자의 후속 확정에 따라 한글(완성형·자모)과 공백(앞뒤·내부 공백, 탭·줄바꿈·유니코드 공백)은 거절한다. 단일 이모지는 금지 대상에 포함하지 않고 UTF-8 72바이트 경계를 검증한다. 허용 입력은 원문 그대로 해시하며, 공백을 잘라서 가입시키지 않는다. 공통 /api 접두사를 적용하므로 최종 경로는 POST /api/auth/signup이다.
 
 ```json
 {
@@ -54,27 +54,26 @@ SignupConnectionTests와 SignupEmailBoundaryTests는 충돌하는 계약이 없�
 
 ## 실행 환경 및 명령
 
-최초 테스트 작성은 `C:\workspace\popeye-signup-57`에서 진행했다. 후속 비밀번호 정책 수정 및 아래 재검증은 현재 `test/57-signup-notion-contract` 브랜치의 `C:\SSAFY\popeye-backend`에서 진행했다. .git 쓰기 작업 없이 테스트와 이 문서만 수정했다.
+최초 테스트 작성은 별도 체크아웃에서 진행했다. 후속 비밀번호 정책 수정 및 아래 재검증은 `test/57-signup-notion-contract` 브랜치에서 진행했다. 개인 PC 경로·캐시·javaagent 설정과 실제 실행 명령은 [PR #65](https://github.com/SSAFY-POPEYE/popeye-backend/pull/65)의 테스트 항목에서 관리한다.
 
 - Java 21.0.4, Gradle 9.9.3, MySQL 8.0.36.
 - loopback 전용 임시 MySQL 인스턴스 127.0.0.1:33157, 전용 스키마 popeye_signup_test.
 - 해당 스키마에만 권한이 있는 테스트 계정, 임시 JWT RSA 키, 테스트 TTL·로그인 상한을 실행 프로세스 환경변수로 설정했다. .env 및 운영 설정 변경 없음.
 - 기존 캐시와 Mockito javaagent init script를 사용했다.
 
+다른 환경에서 같은 테스트 대상을 실행할 때는 저장소 루트의 Gradle Wrapper를 사용한다.
+
 ```powershell
-& 'C:\Users\junhe\.gradle\wrapper\dists\gradle-9.9.3-bin\190gi9k6l4f1fob4sut7oct5\gradle-9.9.3\bin\gradle.bat' `
-  -g C:\workspace\popeye-login-api02\gradle-home `
-  -I C:\workspace\popeye-login-api02\test-agent.gradle `
+.\gradlew.bat `
   :core-app:test `
   --tests 'com.popeye.backend.member.Signup*Tests' `
   --tests com.popeye.backend.member.PasswordHashTests `
   --tests com.popeye.backend.member.JwtHttpAuthenticationTests `
   --tests com.popeye.backend.member.LoginApiTests `
-  --tests com.popeye.backend.popup.PopupOpenApiTests `
-  --offline --no-daemon
+  --tests com.popeye.backend.popup.PopupOpenApiTests
 ```
 
-## 결과
+## 테스트 작성 시점의 Red 결과
 
 | 테스트 | 실행 | 통과 | 실패 |
 | --- | ---: | ---: | ---: |
@@ -104,6 +103,6 @@ PopupTimeSlotApiTests와 ReservationApiTests는 가입 fixture 참조를 수정�
 
 - HTML: core-app/build/reports/tests/test/index.html
 - XML: core-app/build/test-results/test/
-- 실행 로그: C:\workspace\popeye-signup-57-revised.log
+- 실행 로그 위치와 테스트 작성 세션의 실행 환경 세부사항은 PR #65의 테스트 항목을 참고한다.
 - git diff --check 통과. 운영 소스·설정·마이그레이션 변경 없음.
 - 검증 후 회원가입·로그인 fixture 회원이 0명임을 확인하고 전용 스키마를 삭제했다. 임시 MySQL을 정상 종료하고 생성한 로컬 JWT 키를 정리했다.

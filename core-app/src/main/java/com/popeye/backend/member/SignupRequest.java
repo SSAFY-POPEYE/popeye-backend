@@ -18,12 +18,13 @@ record SignupRequest(
         @Email(message = "이메일 형식을 확인해 주세요.")
         @Size(max = 254, message = "이메일은 254자 이하여야 합니다.")
         @JsonDeserialize(using = SignupStringDeserializer.class) String email,
-        @Schema(description = "최소 8자, UTF-8 최대 72바이트. 한글·공백 문자 불가. 문자 종류 조합 의무나 원문 변형 없음",
+        @Schema(description = "최소 8자, UTF-8 최대 72바이트. 한글·공백·제어(Cc)·서식(Cf) 문자 불가. "
+                + "ZWJ 조합 이모지도 거절. 문자 종류 조합 의무나 원문 변형 없음",
                 example = "Example!123", format = "password", minLength = 8,
                 accessMode = Schema.AccessMode.WRITE_ONLY, requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull(message = "비밀번호를 입력해 주세요.")
-        @Pattern(regexp = "(?U)[^\\p{IsHangul}\\s]{8,}",
-                message = "비밀번호는 8자 이상이며 한글과 공백을 포함할 수 없어요.")
+        @Pattern(regexp = "(?U)[^\\p{IsHangul}\\s\\p{Cc}\\p{Cf}]{8,}",
+                message = "비밀번호는 8자 이상이며 한글, 공백, 제어·서식 문자를 포함할 수 없어요.")
         @Utf8ByteLength(max = 72, message = "비밀번호는 UTF-8 기준 72바이트 이하여야 해요.")
         @JsonDeserialize(using = SignupStringDeserializer.class) String password,
         @Schema(description = "앞뒤 공백 제거 후 비어 있지 않은 이름", example = "가입회원",
