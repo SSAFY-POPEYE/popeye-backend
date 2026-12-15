@@ -29,8 +29,7 @@ Authorization: Bearer <access-token>
       "operationStartDate": "2030-06-03",
       "operationEndDate": "2030-06-04",
       "bookingOpensAt": "2030-06-02T09:00:00+09:00",
-      "status": "UPCOMING",
-      "visibility": "ENABLED"
+      "status": "UPCOMING"
     }],
     "page": 0,
     "size": 20,
@@ -43,14 +42,15 @@ Authorization: Bearer <access-token>
 
 조회 대상이 없으면 items는 빈 배열, totalElements와 totalPages는 0, hasNext는 false다. 마지막 페이지를 넘겨도 200 빈 배열을 반환하며 본인 팝업의 전체 건수·페이지 수는 유지한다.
 
-| status | 판정 순서 |
+항목은 API-03과 같은 7개 필드이며 상태도 아래의 세 값만 사용한다. visibility는 응답하지 않는다.
+
+| status | 판정 |
 | --- | --- |
-| ENDED | 현재 시각이 운영 종료 시각 이상 |
-| UPCOMING | 운영 종료 전이며 예약 오픈 시각 이전 |
+| UPCOMING | 예약 오픈 시각 이전 |
 | OPEN | 예약 오픈 이후이며 예약 가능한 미래 시간대에 잔여 정원이 있음 |
 | SOLD_OUT | 예약 오픈 이후이며 예약 가능한 미래 시간대의 잔여 정원이 없음 |
 
-예약 가능한 시간대는 시작 시각이 현재보다 엄격히 미래이고 종료 시각이 운영 종료 이내인 본인 팝업의 시간대다. visibility는 ENABLED/DISABLED이며 status와 독립적이다. 공용 applicationClock과 마이크로초 정밀도를 사용한다. 운영 종료일은 UTC 운영 종료 시각에서 1마이크로초를 뺀 뒤 서울 날짜로 변환한다.
+예약 가능한 시간대는 시작 시각이 현재보다 엄격히 미래이고 종료 시각이 운영 종료 이내인 본인 팝업의 시간대다. 운영 종료 팝업도 목록에 포함하며 별도 종료 상태 없이 같은 예약 상태 규칙으로 판정한다. 공용 applicationClock과 마이크로초 정밀도를 사용한다. 운영 종료일은 UTC 운영 종료 시각에서 1마이크로초를 뺀 뒤 서울 날짜로 변환한다.
 
 ## 오류와 Swagger
 
@@ -62,6 +62,6 @@ Authorization: Bearer <access-token>
 
 Swagger UI에서 popup 그룹을 선택한 뒤 Authorize에 로그인 토큰을 입력하면 호출할 수 있다. `/v3/api-docs/popup`에도 문서화한다.
 
-공개 API-03·04의 필터와 응답은 유지한다. 공개 목록에는 숨김·종료 팝업이 나타나지 않으며 공개 상세는 404다. 공개 응답에 visibility나 ENDED를 추가하지 않는다. DB 마이그레이션과 신규 환경변수는 없다.
+공개 API-03·04의 필터와 응답은 유지한다. 공개 목록에는 숨김·종료 팝업이 나타나지 않으며 공개 상세는 404다. DB 마이그레이션과 신규 환경변수는 없다.
 
 연결 이슈: [#55](https://github.com/SSAFY-POPEYE/popeye-backend/issues/55)

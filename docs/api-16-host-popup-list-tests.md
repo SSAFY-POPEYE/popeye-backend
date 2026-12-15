@@ -7,6 +7,10 @@
 - 실행일: 2026-12-15, 한국 시간
 - 범위: 테스트 작성·실행만 수행. 기능 구현, 마이그레이션, 커밋·push·PR은 수행하지 않았다.
 
+## API 명세에 맞춘 계약 수정
+
+사용자 요청에 따라 추가했던 visibility 응답 필드와 ENDED 상태 기대값을 제거했다. 응답 항목은 API-03과 같은 7개 필드, status는 UPCOMING/OPEN/SOLD_OUT 세 값으로 검사한다. 종료 상태를 요구하던 4개 파라미터 케이스는 삭제하고, 운영 종료 경계 테스트는 목록 포함 여부를 검증하도록 수정했다. 숨김·종료 데이터의 조회 범위는 유지하며 DB fixture의 visibility 컬럼이나 운영 스키마는 변경하지 않았다.
+
 ## 확정 계약
 
 `GET /host/popups`는 유효한 Bearer JWT가 필요하다. 별도 진행자 권한은 필요하지 않으며 JWT 회원 ID로 자신이 등록한 팝업만 조회한다. 요청 본문과 Idempotency-Key는 필요 없다.
@@ -38,8 +42,7 @@
       "operationStartDate": "2030-06-03",
       "operationEndDate": "2030-06-04",
       "bookingOpensAt": "2030-06-02T09:00:00+09:00",
-      "status": "UPCOMING",
-      "visibility": "ENABLED"
+      "status": "UPCOMING"
     }],
     "page": 0, "size": 20,
     "totalElements": 1, "totalPages": 1, "hasNext": false
@@ -47,22 +50,21 @@
 }
 ```
 
-항목은 기존 API-03의 7개 필드에 visibility를 추가한 8개 필드다. 문자열 ID와 서울 날짜·오프셋 시각을 유지한다. 설명, 시간대, 정원, 예약 건수, 소유자 ID, 요청 키는 목록 항목에 추가하지 않는다. 기존 명세의 content 배열은 이 페이지 구조로 대체한다.
+항목은 기존 API-03과 같은 7개 필드다. visibility 응답 필드는 제거했다. 문자열 ID와 서울 날짜·오프셋 시각을 유지한다. 설명, 시간대, 정원, 예약 건수, 소유자 ID, 요청 키는 목록 항목에 추가하지 않는다. 기존 명세의 content 배열은 앞서 확정한 페이지 구조로 대체한다.
 
 ## 상태와 공개 API의 분리
 
 | status | 판정 |
 | --- | --- |
-| ENDED | now >= operation_ends_at, 다른 예약 상태보다 우선 |
-| UPCOMING | 운영 종료 전이며 bookingOpensAt 이전 |
+| UPCOMING | bookingOpensAt 이전 |
 | OPEN | 오픈 이후이며 예약 가능한 미래 시간대에 잔여 정원이 하나 이상 존재 |
 | SOLD_OUT | 오픈 이후이며 예약 가능한 미래 시간대가 없음 |
 
-visibility는 ENABLED/DISABLED이며 위 status와 독립적이다. 시간대는 시작 시각이 현재보다 엄격히 미래이고 종료 시각이 운영 종료 이내인 경우에만 예약 가능 여부에 기여한다. 시작 시각이 현재와 같거나 지난 시간대, 정원이 모두 찬 시간대, 운영 종료를 넘는 시간대, 다른 팝업의 시간대는 OPEN을 만들지 않는다.
+status는 API-03과 같은 UPCOMING/OPEN/SOLD_OUT 세 값만 허용하며 관리 전용 종료 상태를 요구하지 않는다. DB fixture의 visibility=ENABLED/DISABLED는 숨김 팝업 포함 여부를 검증하기 위해 유지하지만 응답에는 요구하지 않는다. 시간대는 시작 시각이 현재보다 엄격히 미래이고 종료 시각이 운영 종료 이내인 경우에만 예약 가능 여부에 기여한다. 시작 시각이 현재와 같거나 지난 시간대, 정원이 모두 찬 시간대, 운영 종료를 넘는 시간대, 다른 팝업의 시간대는 OPEN을 만들지 않는다.
 
 현재 시각과 DB 경계 비교는 기존 applicationClock 및 마이크로초 정밀도를 따른다. 운영 종료일은 UTC operation_ends_at에서 1마이크로초를 뺀 뒤 서울 날짜로 변환하는 기존 규칙을 유지한다.
 
-공개 API-03·04의 필터와 응답은 유지한다. 숨김·종료 팝업은 공개 목록에 나타나지 않고 공개 상세는 404다. 공개 응답에는 visibility 및 ENDED를 추가하지 않는다. 관리 목록 구현을 위해 공개 조회 필터를 완화해서는 안 된다.
+공개 API-03·04의 필터와 응답은 유지한다. 숨김·종료 팝업은 공개 목록에 나타나지 않고 공개 상세는 404다. 공개 응답은 기존 7개 필드와 세 가지 상태를 유지한다. 관리 목록 구현을 위해 공개 조회 필터를 완화해서는 안 된다.
 
 ## 테스트 구성
 
@@ -105,17 +107,17 @@ DB 테스트는 실제 MySQL과 실제 HTTP/JWT/서비스를 사용한다. 클�
 | 테스트 | 실행 | 통과 | 실패 |
 | --- | ---: | ---: | ---: |
 | HostPopupListValidationTests | 22 | 9 | 13 |
-| HostPopupListDatabaseTests | 33 | 0 | 33 |
+| HostPopupListDatabaseTests | 29 | 0 | 29 |
 | HostPopupListPaginationDefaultsTests | 3 | 0 | 3 |
 | JwtHttpAuthenticationTests | 37 | 37 | 0 |
 | PopupListApiTests | 30 | 30 | 0 |
 | PopupDetailApiTests | 13 | 13 | 0 |
 | PopupCreateDatabaseTests | 15 | 15 | 0 |
-| 합계 | 153 | 104 | 49 |
+| 합계 | 149 | 104 | 45 |
 
 테스트 컴파일·Spring 초기화·DB 마이그레이션은 성공했다. 같은 경로의 POST API-15는 있지만 GET API-16 핸들러가 없어 인증된 요청이 405를 반환하며, 기능·입력 오류·503 기대 테스트가 실패한다. 인증 검사 9개와 기존 회귀 95개는 통과했다. 환경 설정 실패나 컴파일 실패를 Red로 계산하지 않았다.
 
-기능 구현 후에는 위 49개 실패가 모두 Green이 되어야 한다. 현재 결과는 관리 목록 기능이나 DB 일시 장애 처리가 구현됐다는 의미가 아니다. 선택한 테스트 외 전체 build/전체 프로젝트 테스트와 원격 CI는 실행하지 않았다.
+기능 구현 후에는 위 45개 실패가 모두 Green이 되어야 한다. 현재 결과는 관리 목록 기능이나 DB 일시 장애 처리가 구현됐다는 의미가 아니다. 선택한 테스트 외 전체 build/전체 프로젝트 테스트와 원격 CI는 실행하지 않았다.
 
 - HTML 보고서: core-app/build/reports/tests/test/index.html
 - XML 보고서: core-app/build/test-results/test/

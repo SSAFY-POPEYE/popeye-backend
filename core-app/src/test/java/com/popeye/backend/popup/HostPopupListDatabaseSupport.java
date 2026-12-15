@@ -75,6 +75,10 @@ abstract class HostPopupListDatabaseSupport extends HostPopupListContractSupport
         var json = JSON.readTree(result.getResponse().getContentAsString());
         assertEquals(2, json.size(), "Only code and data belong at the top level");
         assertEquals(6, json.get("data").size(), "items and all five pagination fields are required");
+        for (var item : json.get("data").get("items")) {
+            assertEquals(7, item.size(), "Management items use the same seven fields as API-03");
+            assertTrue(List.of("UPCOMING", "OPEN", "SOLD_OUT").contains(item.get("status").asString()));
+        }
         return json.get("data");
     }
 

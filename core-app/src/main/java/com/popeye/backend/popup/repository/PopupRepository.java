@@ -83,10 +83,10 @@ public class PopupRepository {
                 .single();
     }
 
-    public List<HostPopupRow> findOwned(long memberId, Instant now, int size, long offset) {
+    public List<PopupRow> findOwned(long memberId, Instant now, int size, long offset) {
         return jdbc.sql("""
                 SELECT p.id, p.name, p.location, p.operation_start_date, p.operation_ends_at,
-                       UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch, p.visibility,
+                       UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch,
                        EXISTS (
                            SELECT 1 FROM popup_slots s
                            WHERE s.popup_id = p.id
@@ -102,16 +102,14 @@ public class PopupRepository {
                 .param("nowEpoch", epochSeconds(now))
                 .param("size", size)
                 .param("offset", offset)
-                .query((row, rowNumber) -> new HostPopupRow(new PopupRow(
+                .query((row, rowNumber) -> new PopupRow(
                         row.getLong("id"), row.getString("name"), row.getString("location"),
                         row.getObject("operation_start_date", LocalDate.class),
                         row.getObject("operation_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         fromEpochSeconds(row.getBigDecimal("opens_at_epoch")),
-                        row.getBoolean("has_available_slot")), row.getString("visibility")))
+                        row.getBoolean("has_available_slot")))
                 .list();
     }
-
-    public record HostPopupRow(PopupRow popup, String visibility) {}
 
     public Optional<DetailRow> findPublicDetail(long popupId, Instant now) {
         return jdbc.sql("""

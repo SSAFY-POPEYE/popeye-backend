@@ -73,7 +73,7 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         // When
         var item = data(owner, 0, 20).get("items").get(0);
         // Then
-        assertEquals(8, item.size());
+        assertEquals(7, item.size());
         assertEquals(Long.toString(id), item.get("popupId").asString());
         assertEquals("API16 Popup", item.get("name").asString());
         assertEquals("Seoul", item.get("location").asString());
@@ -81,7 +81,6 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         assertEquals("2030-06-04", item.get("operationEndDate").asString());
         assertEquals("2030-06-02T09:00:00+09:00", item.get("bookingOpensAt").asString());
         assertEquals("UPCOMING", item.get("status").asString());
-        assertEquals("DISABLED", item.get("visibility").asString());
         for (String field : List.of("ownerId", "description", "timeSlots", "capacity", "bookedCount", "idempotencyKey"))
             assertFalse(item.has(field));
     }
@@ -147,13 +146,11 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
                 Arguments.of(visibility, -1L, 259200L, 3600L, 7200L, 2, "SOLD_OUT"),
                 Arguments.of(visibility, -1L, 259200L, 0L, 3600L, 0, "SOLD_OUT"),
                 Arguments.of(visibility, -1L, 259200L, -3600L, 3600L, 0, "SOLD_OUT"),
-                Arguments.of(visibility, -1L, 3600L, 1800L, 7200L, 0, "SOLD_OUT"),
-                Arguments.of(visibility, -3600L, 0L, 3600L, 7200L, 0, "ENDED"),
-                Arguments.of(visibility, -3600L, -1L, 3600L, 7200L, 0, "ENDED")));
+                Arguments.of(visibility, -1L, 3600L, 1800L, 7200L, 0, "SOLD_OUT")));
     }
 
     @ParameterizedTest(name = "{0} {7} case {index}") @MethodSource("states")
-    void visibilityAndManagementStateAreIndependent(String visibility, long opens, long end,
+    void hiddenAndPublicPopupsUseTheSameBookingStatuses(String visibility, long opens, long end,
             long start, long slotEnd, int booked, String expected) throws Exception {
         // Given
         long id = popup(owner, visibility, NOW.plusSeconds(opens), NOW.plusSeconds(end), NOW);
@@ -162,16 +159,16 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         var result = data(owner, 0, 20);
         page(result, 0, 20, 1, 1, false);
         assertEquals(expected, result.get("items").get(0).get("status").asString());
-        assertEquals(visibility, result.get("items").get(0).get("visibility").asString());
     }
 
     @ParameterizedTest @ValueSource(longs = {-1, 0, 1})
-    void operatingEndUsesMicrosecondPrecisionAndInclusiveEndedBoundary(long microseconds) throws Exception {
+    void managementRetainsPopupsAcrossOperatingEndBoundary(long microseconds) throws Exception {
         // Given
-        popup(owner, "ENABLED", NOW.minusSeconds(3600), NOW.plus(microseconds, ChronoUnit.MICROS), NOW);
+        long id = popup(owner, "ENABLED", NOW.minusSeconds(3600), NOW.plus(microseconds, ChronoUnit.MICROS), NOW);
         // When / Then
         var result = data(owner, 0, 20);
-        assertEquals(microseconds > 0 ? "SOLD_OUT" : "ENDED", result.get("items").get(0).get("status").asString());
+        assertEquals(List.of(Long.toString(id)), ids(result));
+        page(result, 0, 20, 1, 1, false);
     }
 
     @Test
@@ -195,7 +192,7 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
     }
 
     @Test
-    void managementIncludesHiddenAndEndedWhilePublicApisContinueToHideThem() throws Exception {
+    void managementIncludesHiddenAndPastPopupsWhilePublicApisContinueToHideThem() throws Exception {
         // Given
         long active = popup(owner);
         long hidden = popup(owner, "DISABLED", NOW.minusSeconds(1), NOW.plusSeconds(86400), NOW);
@@ -210,8 +207,8 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         assertFalse(ids(publicData).contains(Long.toString(hidden)));
         assertFalse(ids(publicData).contains(Long.toString(ended)));
         for (var item : publicData.get("items")) {
-            assertFalse(item.has("visibility"));
-            assertNotEquals("ENDED", item.get("status").asString());
+            assertEquals(7, item.size());
+            assertTrue(List.of("UPCOMING", "OPEN", "SOLD_OUT").contains(item.get("status").asString()));
         }
         mvc.perform(get("/popups/{id}", hidden)).andExpect(status().isNotFound());
         mvc.perform(get("/popups/{id}", ended)).andExpect(status().isNotFound());
@@ -226,7 +223,6 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         // When / Then
         var first = data(owner, 0, 20);
         assertEquals(List.of(id), ids(first));
-        assertEquals("ENABLED", first.get("items").get(0).get("visibility").asString());
         assertEquals("UPCOMING", first.get("items").get(0).get("status").asString());
         assertEquals(ids(first), ids(data(owner, 0, 20)));
         assertEquals(before, snapshot());
