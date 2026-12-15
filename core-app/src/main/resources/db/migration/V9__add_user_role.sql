@@ -1,0 +1,4 @@
+ALTER TABLE users
+    ADD COLUMN role VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin
+        NOT NULL DEFAULT 'USER',
+    ADD CONSTRAINT ck_users_role CHECK (role IN ('USER', 'ADMIN'));
