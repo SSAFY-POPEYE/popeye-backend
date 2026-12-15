@@ -171,7 +171,23 @@ class PopupCreateValidationTests extends PopupCreateContractSupport {
         // Given / When / Then
         mvc.perform(post("/api/host/popups").header("Authorization", "Bearer " + token(42))
                         .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(validBody())))
+                .andDo(PopupCreateContractSupport::assertCommonResponse)
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"same", "different"})
+    void rejectsMultipleIdempotencyHeaderValuesBeforeCreatingAnything(String kind) throws Exception {
+        // Given
+        String first = UUID.randomUUID().toString();
+        String second = kind.equals("same") ? first : UUID.randomUUID().toString();
+        // When / Then
+        mvc.perform(post("/api/host/popups").header("Authorization", "Bearer " + token(42))
+                        .header("Idempotency-Key", first, second).contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(validBody())))
+                .andDo(PopupCreateContractSupport::assertCommonResponse)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem("Idempotency-Key")));
+        verifyNoInteractions(jdbc, creationRepository);
     }
 
     @ParameterizedTest @ValueSource(strings = {"{", "[]", "null", "", "123"})
@@ -179,6 +195,7 @@ class PopupCreateValidationTests extends PopupCreateContractSupport {
         // Given / When / Then
         mvc.perform(post("/api/host/popups").header("Authorization", "Bearer " + token(42))
                         .header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andDo(PopupCreateContractSupport::assertCommonResponse)
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors").isArray());
     }
@@ -248,7 +265,8 @@ class PopupCreateValidationTests extends PopupCreateContractSupport {
         if (!kind.equals("absent")) request.header("Authorization", "Bearer "
                 + (kind.equals("invalid") ? "invalid" : token(42, NOW.minusSeconds(600))));
         // When / Then
-        mvc.perform(request).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        verifyNoInteractions(jdbc);
+        mvc.perform(request).andDo(PopupCreateContractSupport::assertCommonResponse)
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        verifyNoInteractions(jdbc, creationRepository);
     }
 }

@@ -26,11 +26,13 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.junit.jupiter.api.Assertions.*;
 
-/** API-15 / FN-13, Refs #53. No registration implementation or test controller is supplied. */
+/** API-15 / FN-13, Refs #53, #68. Real routing and JWT authentication are retained. */
 abstract class PopupCreateContractSupport {
     static final Instant NOW = Instant.parse("2030-06-01T00:00:00Z");
     static final JsonMapper JSON = new JsonMapper();
@@ -89,7 +91,37 @@ abstract class PopupCreateContractSupport {
     ResultActions create(long memberId, String key, Map<String, Object> body) throws Exception {
         return mvc.perform(post("/api/host/popups").header("Authorization", "Bearer " + token(memberId))
                 .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
-                .content(JSON.writeValueAsString(body)));
+                .content(JSON.writeValueAsString(body))).andDo(PopupCreateContractSupport::assertCommonResponse);
+    }
+
+    static void assertCommonResponse(MvcResult result) throws Exception {
+        var response = result.getResponse();
+        String cacheControl = response.getHeader("Cache-Control");
+        assertNotNull(cacheControl);
+        assertTrue(java.util.Arrays.stream(cacheControl.split(",")).map(String::strip)
+                .anyMatch("no-store"::equalsIgnoreCase), "Cache-Control must prohibit storage");
+        assertNull(response.getHeader("Set-Cookie"));
+        assertNull(result.getRequest().getSession(false));
+        if (response.getStatus() == 503) return; // Existing empty-body infrastructure failure policy.
+        assertNotNull(response.getContentType());
+        assertTrue(MediaType.APPLICATION_JSON.isCompatibleWith(MediaType.parseMediaType(response.getContentType())));
+        if (response.getStatus() >= 400) {
+            var error = JSON.readTree(response.getContentAsString());
+            assertEquals(3, error.size(), "Only code, message and fieldErrors belong in an error");
+            assertTrue(error.path("code").isString());
+            assertFalse(error.path("code").asString().isBlank());
+            assertTrue(error.path("message").isString());
+            assertFalse(error.path("message").asString().isBlank());
+            assertTrue(error.path("fieldErrors").isArray());
+            if (response.getStatus() != 400) assertTrue(error.path("fieldErrors").isEmpty());
+            for (var field : error.path("fieldErrors")) {
+                assertEquals(2, field.size());
+                assertTrue(field.path("field").isString());
+                assertFalse(field.path("field").asString().isBlank());
+                assertTrue(field.path("reason").isString());
+                assertFalse(field.path("reason").asString().isBlank());
+            }
+        }
     }
 
     static String token(long memberId) { return token(memberId, TEST_CLOCK.instant()); }

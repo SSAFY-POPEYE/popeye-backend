@@ -94,4 +94,32 @@ class PopupOpenApiTests {
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("page"))
                 .andExpect(jsonPath("$.fieldErrors[0].reason").value("0 이상의 정수를 입력해 주세요."));
     }
+
+    @Test
+    void documentsPopupCreationEnvelopeForBothFirstSuccessAndReplay() throws Exception {
+        // Given / When
+        var result = mvc.perform(get("/v3/api-docs/popup")).andExpect(status().isOk()).andReturn();
+        var document = new tools.jackson.databind.json.JsonMapper().readTree(result.getResponse().getContentAsString());
+        var operation = document.path("paths").path("/api/host/popups").path("post");
+        // Then: follow schema references instead of fixing Java response-class names in the test.
+        for (String status : List.of("201", "200")) {
+            var response = schema(document, operation.path("responses").path(status)
+                    .path("content").path("application/json").path("schema"));
+            org.junit.jupiter.api.Assertions.assertEquals("string", response.path("properties").path("code").path("type").asString());
+            var data = schema(document, response.path("properties").path("data"));
+            org.junit.jupiter.api.Assertions.assertEquals("string", data.path("properties").path("popupId").path("type").asString());
+            org.junit.jupiter.api.Assertions.assertEquals("string", data.path("properties").path("createdAt").path("type").asString());
+            org.junit.jupiter.api.Assertions.assertEquals("date-time", data.path("properties").path("createdAt").path("format").asString());
+        }
+    }
+
+    private static tools.jackson.databind.JsonNode schema(tools.jackson.databind.JsonNode document,
+            tools.jackson.databind.JsonNode schema) {
+        if (schema.path("$ref").isString()) {
+            String reference = schema.path("$ref").asString();
+            org.junit.jupiter.api.Assertions.assertTrue(reference.startsWith("#/"));
+            return document.at(reference.substring(1));
+        }
+        return schema;
+    }
 }
