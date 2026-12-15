@@ -73,7 +73,7 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         // When
         var item = data(owner, 0, 20).get("items").get(0);
         // Then
-        assertEquals(7, item.size());
+        assertEquals(8, item.size());
         assertEquals(Long.toString(id), item.get("popupId").asString());
         assertEquals("API16 Popup", item.get("name").asString());
         assertEquals("Seoul", item.get("location").asString());
@@ -81,7 +81,8 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         assertEquals("2030-06-04", item.get("operationEndDate").asString());
         assertEquals("2030-06-02T09:00:00+09:00", item.get("bookingOpensAt").asString());
         assertEquals("UPCOMING", item.get("status").asString());
-        for (String field : List.of("ownerId", "description", "timeSlots", "capacity", "bookedCount", "idempotencyKey"))
+        assertEquals(NOW, java.time.OffsetDateTime.parse(item.path("createdAt").asString()).toInstant());
+        for (String field : List.of("ownerId", "visibility", "description", "timeSlots", "capacity", "bookedCount", "idempotencyKey"))
             assertFalse(item.has(field));
     }
 
@@ -166,9 +167,11 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
         // Given
         long id = popup(owner, "ENABLED", NOW.minusSeconds(3600), NOW.plus(microseconds, ChronoUnit.MICROS), NOW);
         // When / Then
-        var result = data(owner, 0, 20);
+        var response = list(owner, 0, 20).andExpect(status().isOk()).andReturn();
+        var result = JSON.readTree(response.getResponse().getContentAsString()).path("data");
         assertEquals(List.of(Long.toString(id)), ids(result));
         page(result, 0, 20, 1, 1, false);
+        assertEquals(microseconds <= 0 ? "ENDED" : "SOLD_OUT", result.path("items").get(0).path("status").asString());
     }
 
     @Test
@@ -218,13 +221,59 @@ class HostPopupListDatabaseTests extends HostPopupListDatabaseSupport {
     void realApi15RegistrationAppearsImmediatelyAndReadsDoNotChangeStoredRows() throws Exception {
         // Given: a real registration, not a fake controller or direct creation-service stub.
         var created = create(owner, UUID.randomUUID().toString(), validBody()).andExpect(status().isCreated()).andReturn();
-        String id = JSON.readTree(created.getResponse().getContentAsString()).get("data").get("popupId").asString();
+        var createdData = JSON.readTree(created.getResponse().getContentAsString()).path("data");
+        assertTrue(createdData.path("popupId").isString());
+        String id = createdData.path("popupId").asString();
         var before = snapshot();
         // When / Then
         var first = data(owner, 0, 20);
         assertEquals(List.of(id), ids(first));
         assertEquals("UPCOMING", first.get("items").get(0).get("status").asString());
+        assertEquals(java.time.OffsetDateTime.parse(createdData.path("createdAt").asString()).toInstant(),
+                java.time.OffsetDateTime.parse(first.path("items").get(0).path("createdAt").asString()).toInstant());
         assertEquals(ids(first), ids(data(owner, 0, 20)));
         assertEquals(before, snapshot());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"ENABLED", "DISABLED"})
+    void endedTakesPrecedenceOverFutureOpeningAndAvailableCapacity(String visibility) throws Exception {
+        // Given: a retained ended popup must not appear UPCOMING or OPEN, regardless of its other fields.
+        long id = popup(owner, visibility, NOW.plusSeconds(60), NOW.minusSeconds(1), NOW);
+        slot(id, NOW.plusSeconds(3600), NOW.plusSeconds(7200), 10, 0);
+        // When: inspect status independently of the new createdAt field to expose its own Red condition.
+        var response = list(owner, 0, 20).andExpect(status().isOk()).andReturn();
+        var data = JSON.readTree(response.getResponse().getContentAsString()).path("data");
+        // Then
+        assertEquals(List.of(Long.toString(id)), ids(data));
+        assertEquals("ENDED", data.path("items").get(0).path("status").asString());
+        page(data, 0, 20, 1, 1, false);
+    }
+
+    @Test
+    void creationMicrosecondsOrderBeforeDescendingIdentifierAcrossPages() throws Exception {
+        // Given: the older creation deliberately receives the larger ID, within the same second.
+        long newer = popup(owner, "ENABLED", NOW.plusSeconds(60), NOW.plusSeconds(86400), NOW.plusNanos(900000));
+        long older = popup(owner, "ENABLED", NOW.plusSeconds(60), NOW.plusSeconds(86400), NOW.plusNanos(100000));
+        // When / Then
+        assertEquals(List.of(Long.toString(newer)), ids(data(owner, 0, 1)));
+        assertEquals(List.of(Long.toString(older)), ids(data(owner, 1, 1)));
+    }
+
+    @Test
+    void repeatReadsDoNotChangeEndedStatusCreationTimeOrStoredRows() throws Exception {
+        // Given
+        long ended = popup(owner, "DISABLED", NOW.minusSeconds(600), NOW.minusSeconds(1), NOW.minusSeconds(86400));
+        var before = snapshot();
+        // When
+        var first = list(owner, 0, 20).andExpect(status().isOk()).andReturn();
+        var second = list(owner, 0, 20).andExpect(status().isOk()).andReturn();
+        // Then
+        var firstJson = JSON.readTree(first.getResponse().getContentAsString());
+        assertEquals(firstJson, JSON.readTree(second.getResponse().getContentAsString()));
+        assertEquals(before, snapshot());
+        var item = firstJson.path("data").path("items").get(0);
+        assertEquals(Long.toString(ended), item.path("popupId").asString());
+        assertEquals("ENDED", item.path("status").asString());
+        assertEquals(NOW.minusSeconds(86400), java.time.OffsetDateTime.parse(item.path("createdAt").asString()).toInstant());
     }
 }

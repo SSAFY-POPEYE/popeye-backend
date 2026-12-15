@@ -29,7 +29,7 @@ class HostPopupListValidationTests extends HostPopupListContractSupport {
     void invalidPaginationReturnsFieldErrorsWithoutDatabaseWork(String field, String value) throws Exception {
         // Given / When / Then
         mvc.perform(listRequest(42).param(field, value))
-                .andExpect(status().isBadRequest())
+                .andDo(HostPopupListContractSupport::assertHostResponse).andExpect(status().isBadRequest())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem(field)))
@@ -61,7 +61,7 @@ class HostPopupListValidationTests extends HostPopupListContractSupport {
             request.header("Authorization", header);
         }
         // When / Then
-        mvc.perform(request).andExpect(status().isUnauthorized())
+        mvc.perform(request).andDo(HostPopupListContractSupport::assertHostResponse).andExpect(status().isUnauthorized())
                 .andExpect(content().contentTypeCompatibleWith("application/json"))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
                 .andExpect(jsonPath("$.fieldErrors").isEmpty())
@@ -74,7 +74,7 @@ class HostPopupListValidationTests extends HostPopupListContractSupport {
     void duplicateAuthorizationHeadersDoNotSelectAnotherMember() throws Exception {
         // Given / When / Then
         mvc.perform(get("/api/host/popups").header("Authorization", "Bearer " + token(42), "Bearer " + token(43)))
-                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andDo(HostPopupListContractSupport::assertHostResponse).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         verifyNoInteractions(jdbc);
     }
 
@@ -83,7 +83,7 @@ class HostPopupListValidationTests extends HostPopupListContractSupport {
         // Given / When / Then
         mvc.perform(get("/api/host/popups").param("ownerId", "42")
                         .cookie(new jakarta.servlet.http.Cookie("accessToken", token(42))))
-                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andDo(HostPopupListContractSupport::assertHostResponse).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         verifyNoInteractions(jdbc);
     }
 
@@ -92,10 +92,20 @@ class HostPopupListValidationTests extends HostPopupListContractSupport {
         // Given: fail at the common DB boundary, without assuming a new repository class name.
         when(jdbc.sql(anyString())).thenThrow(new TransientDataAccessResourceException("test DB failure"));
         // When / Then
-        mvc.perform(listRequest(42)).andExpect(status().isServiceUnavailable())
+        mvc.perform(listRequest(42)).andDo(HostPopupListContractSupport::assertHostResponse).andExpect(status().isServiceUnavailable())
                 .andExpect(header().string("Retry-After", "1"))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().string(""));
         verify(jdbc, atLeastOnce()).sql(anyString());
+    }
+
+    @ParameterizedTest @CsvSource({"-1,0", "-1,101", "invalid,invalid"})
+    void independentInvalidPageAndSizeAreReturnedTogether(String page, String size) throws Exception {
+        // Given / When / Then
+        mvc.perform(listRequest(42).param("page", page).param("size", size))
+                .andDo(HostPopupListContractSupport::assertHostResponse).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[*].field").value(org.hamcrest.Matchers.containsInAnyOrder("page", "size")));
+        verifyNoInteractions(jdbc);
     }
 }
