@@ -81,6 +81,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         when(row.getLong("id")).thenReturn(42L);
         when(row.getString("password_hash")).thenReturn("stored-hash");
         when(row.getString("name")).thenReturn("Member");
+        when(row.getString("role")).thenReturn("USER");
         when(jdbc.sql(anyString())).thenReturn(statement);
         when(statement.param(anyString(), any())).thenReturn(statement);
         doAnswer(invocation -> {
@@ -94,7 +95,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         var loggedIn = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"member@example.test\",\"password\":\"Example!123\"}"))
                 .andExpect(status().isOk()).andReturn();
-        String token = JSON.readTree(loggedIn.getResponse().getContentAsString()).path("accessToken").asString();
+        String token = JSON.readTree(loggedIn.getResponse().getContentAsString()).path("data").path("accessToken").asString();
         clearInvocations(jdbc, passwords);
         // When / Then
         var result = mvc.perform(get(PROTECTED).header("Authorization", "Bearer " + token))

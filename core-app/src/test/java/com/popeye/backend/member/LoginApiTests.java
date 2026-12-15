@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** API-02 / FN-02, Refs #15. Tests the real HTTP mapping; no login stubs. */
+/** API-02 / FN-02, Refs #15, #66. Tests the real HTTP mapping; no login stubs. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
@@ -74,7 +74,7 @@ class LoginApiTests extends LoginContractSupport {
         jdbc.sql("UPDATE users SET role = 'ADMIN' WHERE id = ?").param(memberId).update();
 
         login(credentials(email, PASSWORD)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.member.role").value("ADMIN"));
+                .andExpect(jsonPath("$.data.member.role").value("ADMIN"));
     }
 
     @ParameterizedTest
@@ -143,7 +143,7 @@ class LoginApiTests extends LoginContractSupport {
         var secondJson = JSON.readTree(second.getContentAsString());
         assertLoginResponse(firstJson);
         assertLoginResponse(secondJson);
-        assertNotEquals(firstJson.get("accessToken").asString(), secondJson.get("accessToken").asString());
+        assertNotEquals(firstJson.path("data").path("accessToken").asString(), secondJson.path("data").path("accessToken").asString());
         assertEquals(membersBefore, count("users"));
         assertEquals(reservationsBefore, count("reservations"));
         assertStoredMemberUnchanged();
@@ -166,10 +166,10 @@ class LoginApiTests extends LoginContractSupport {
         long registeredId = JSON.readTree(registered.getContentAsString()).path("data").path("memberId").asLong();
         // When / Then
         login(credentials(registeredEmail, PASSWORD)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.member.memberId").value(registeredId))
-                .andExpect(jsonPath("$.member.name").value("가입회원"))
-                .andExpect(jsonPath("$.member.role").value("USER"))
-                .andExpect(jsonPath("$.accessToken").isNotEmpty());
+                .andExpect(jsonPath("$.data.member.memberId").value(Long.toString(registeredId)))
+                .andExpect(jsonPath("$.data.member.name").value("가입회원"))
+                .andExpect(jsonPath("$.data.member.role").value("USER"))
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
     }
 
     @Test
@@ -189,7 +189,7 @@ class LoginApiTests extends LoginContractSupport {
         jdbc.sql("UPDATE users SET email = ? WHERE id = ?").param(boundary).param(memberId).update();
         // When / Then
         login(credentials("  " + boundary + "  ", PASSWORD)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.member.memberId").value(memberId));
+                .andExpect(jsonPath("$.data.member.memberId").value(Long.toString(memberId)));
     }
 
     @Test
@@ -199,7 +199,7 @@ class LoginApiTests extends LoginContractSupport {
         jdbc.sql("UPDATE users SET email = ? WHERE id = ?").param(dotless).param(memberId).update();
         // When / Then
         login(credentials(dotless, PASSWORD)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.member.memberId").value(memberId));
+                .andExpect(jsonPath("$.data.member.memberId").value(Long.toString(memberId)));
     }
 
     @ParameterizedTest @ValueSource(strings = {"x", "12345678901234567", "한글", "ab\tcd", " padded "})
@@ -209,34 +209,44 @@ class LoginApiTests extends LoginContractSupport {
                 .param(fixturePasswordHash(password)).param(memberId).update();
         // When / Then
         login(credentials(email, password)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.member.memberId").value(memberId));
+                .andExpect(jsonPath("$.data.member.memberId").value(Long.toString(memberId)));
     }
 
     private ResultActions login(Map<String, Object> body) throws Exception {
         return mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                .content(JSON.writeValueAsString(body)));
+                .content(JSON.writeValueAsString(body)))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
     }
 
     private ResultActions expectLoginFailure(ResultActions result) throws Exception {
         return result.andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data").doesNotExist())
                 .andExpect(jsonPath("$.code").value("LOGIN_FAILED"))
                 .andExpect(jsonPath("$.message").value("이메일 또는 비밀번호가 맞지 않아요"))
                 .andExpect(jsonPath("$.fieldErrors").isArray())
                 .andExpect(jsonPath("$.fieldErrors").isEmpty())
-                .andExpect(jsonPath("$.accessToken").doesNotExist())
+                .andExpect(jsonPath("$.data.accessToken").doesNotExist())
                 .andExpect(jsonPath("$.member").doesNotExist());
     }
 
     private void assertLoginResponse(JsonNode response) {
-        assertNotNull(response.get("accessToken"));
-        assertTrue(response.get("accessToken").isString());
-        assertFalse(response.get("accessToken").asString().isBlank());
-        var member = response.get("member");
-        assertNotNull(member);
-        assertEquals(memberId, member.get("memberId").asLong());
+        assertEquals("LOGIN_COMPLETED", response.path("code").asString());
+        assertEquals(2, response.size(), "Only code and data belong at the top level");
+        var data = response.path("data");
+        assertEquals(4, data.size(), "Only accessToken, tokenType, expiresInSeconds and member");
+        assertTrue(data.path("accessToken").isString());
+        assertFalse(data.path("accessToken").asString().isBlank());
+        assertEquals("Bearer", data.path("tokenType").asString());
+        assertTrue(data.path("expiresInSeconds").isIntegralNumber());
+        assertEquals(TEST_TTL_SECONDS, data.path("expiresInSeconds").asLong());
+        var member = data.path("member");
+        assertTrue(member.path("memberId").isString());
+        assertEquals(Long.toString(memberId), member.path("memberId").asString());
         assertEquals(NAME, member.get("name").asString());
         assertEquals("USER", member.path("role").asString());
-        assertEquals(2, response.size(), "Success response must contain only accessToken and member");
         assertEquals(3, member.size(), "Member response must contain only memberId, name, and role");
     }
 

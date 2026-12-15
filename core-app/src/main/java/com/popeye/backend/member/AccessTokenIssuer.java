@@ -40,6 +40,10 @@ class AccessTokenIssuer {
         JwtPemKeys.requirePair(key, JwtPemKeys.publicKey(publicKeyPath));
     }
 
+    long ttlSeconds() {
+        return ttlSeconds;
+    }
+
     String issue(long memberId) {
         if (memberId < 1) throw new IllegalArgumentException("Member ID must be positive");
         long issuedAt = clock.instant().getEpochSecond();

@@ -88,7 +88,7 @@ class PopupTimeSlotApiTests {
                                 {"email":"popup-time-slots@example.test","password":"Example!123"}
                                 """))
                 .andExpect(status().isOk()).andReturn().getResponse();
-        authorization = "Bearer " + json.readTree(login.getContentAsString()).path("accessToken").asString();
+        authorization = "Bearer " + json.readTree(login.getContentAsString()).path("data").path("accessToken").asString();
 
         jdbc.sql("""
                 INSERT INTO popups (id, owner_id, name, location, description, operation_start_date,
