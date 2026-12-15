@@ -47,7 +47,7 @@ class PopupTimeSlotApiTests {
 
     private static final Instant NOW = Instant.parse("2030-06-01T11:00:00Z");
     private static final long POPUP_ID = 43002;
-    private static final String PATH = "/popups/{popupId}/time-slots";
+    private static final String PATH = "/api/popups/{popupId}/time-slots";
     private static final String ENTRY_HEADER = "X-Entry-Token";
     private static final String TOKEN = "issued-entry-token";
     private static final Granted ENTRY_BEFORE_TIMER = new Granted(
@@ -83,7 +83,7 @@ class PopupTimeSlotApiTests {
                 .andExpect(status().isCreated()).andReturn().getResponse();
         memberId = json.readTree(signup.getContentAsString()).path("data").path("memberId").asLong();
 
-        var login = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        var login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"email":"popup-time-slots@example.test","password":"Example!123"}
                                 """))
@@ -170,10 +170,10 @@ class PopupTimeSlotApiTests {
     }
 
     private void expectPublicBookingStatus(String expected) throws Exception {
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[?(@.popupId == '43002')].status").value(contains(expected)));
-        mvc.perform(get("/popups/{popupId}", POPUP_ID))
+        mvc.perform(get("/api/popups/{popupId}", POPUP_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value(expected));
     }
@@ -235,12 +235,12 @@ class PopupTimeSlotApiTests {
     void documentsTheProtectedRouteAndResponses() throws Exception {
         mvc.perform(get("/v3/api-docs/popup"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.parameters[?(@.name == 'X-Entry-Token')].required")
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}/time-slots'].get.parameters[?(@.name == 'X-Entry-Token')].required")
                         .value(contains(true)))
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}/time-slots'].get.security[0].bearerAuth").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.responses['409']").exists())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}/time-slots'].get.responses['501']").exists());
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}/time-slots'].get.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}/time-slots'].get.responses['501']").exists());
     }
 
     private MockHttpServletRequestBuilder authenticatedGet(Object popupId) {

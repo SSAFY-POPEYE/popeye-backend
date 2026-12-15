@@ -45,7 +45,7 @@ class HostPopupListValidationTests extends HostPopupListContractSupport {
     @ValueSource(strings = {"absent", "invalid", "expired", "tampered", "Basic abc", "Bearer", "Bearer one,two"})
     void authenticationFailurePrecedesPaginationValidationAndDatabaseAccess(String kind) throws Exception {
         // Given
-        var request = get("/host/popups").param("page", "invalid");
+        var request = get("/api/host/popups").param("page", "invalid");
         if (!kind.equals("absent")) {
             String header = switch (kind) {
                 case "expired" -> "Bearer " + token(42, NOW.minusSeconds(600));
@@ -73,7 +73,7 @@ class HostPopupListValidationTests extends HostPopupListContractSupport {
     @Test
     void duplicateAuthorizationHeadersDoNotSelectAnotherMember() throws Exception {
         // Given / When / Then
-        mvc.perform(get("/host/popups").header("Authorization", "Bearer " + token(42), "Bearer " + token(43)))
+        mvc.perform(get("/api/host/popups").header("Authorization", "Bearer " + token(42), "Bearer " + token(43)))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         verifyNoInteractions(jdbc);
     }
@@ -81,7 +81,7 @@ class HostPopupListValidationTests extends HostPopupListContractSupport {
     @Test
     void cookieAndOwnerQueryCannotReplaceBearerAuthentication() throws Exception {
         // Given / When / Then
-        mvc.perform(get("/host/popups").param("ownerId", "42")
+        mvc.perform(get("/api/host/popups").param("ownerId", "42")
                         .cookie(new jakarta.servlet.http.Cookie("accessToken", token(42))))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         verifyNoInteractions(jdbc);

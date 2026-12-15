@@ -40,7 +40,7 @@ class LoginPasswordByteLimitTests extends LoginContractSupport {
         assertEquals(bytes, password.getBytes(StandardCharsets.UTF_8).length);
         when(login.login(any(LoginRequest.class))).thenThrow(new LoginService.LoginFailedException());
         // When / Then
-        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(Map.of("email", "member@example.test", "password", password))))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
         verify(login).login(new LoginRequest("member@example.test", password));
@@ -58,7 +58,7 @@ class LoginPasswordByteLimitTests extends LoginContractSupport {
         // Given
         assertEquals(bytes, password.getBytes(StandardCharsets.UTF_8).length);
         // When / Then
-        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(Map.of("email", "member@example.test", "password", password))))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem("password")))

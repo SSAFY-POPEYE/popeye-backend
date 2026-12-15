@@ -26,6 +26,14 @@ curl http://localhost:8080/actuator/health
 
 `{"status":"UP"}`이 반환되면 애플리케이션이 정상적으로 시작된 상태입니다.
 
+### API 기본 경로
+
+`core-app`과 `queue-app`의 비즈니스 API는 `/api` 아래에 있습니다. 예를 들어 로컬 팝업 목록은 `http://localhost:8080/api/popups`입니다. 헬스체크 `/actuator/health`와 Swagger UI `/swagger-ui.html`, OpenAPI 문서 `/v3/api-docs/**`는 앱 루트에서 확인합니다.
+
+새 비즈니스 컨트롤러에는 `@ApiController`를 사용하고 매핑에는 도메인 경로만 적습니다. 예를 들어 `@GetMapping("/popups")`는 `GET /api/popups`로 등록됩니다. 담당 앱의 인증 설정에 해당 경로와 HTTP 메서드를 함께 등록합니다.
+
+배포할 때 프론트의 API 기본 URL과 프록시 라우팅을 앱 버전과 맞춥니다. 프론트 기본 URL에 이미 `/api`가 있으면 개별 요청 경로에는 추가하지 않고, 프록시는 앱에 `/api`가 포함된 경로를 전달합니다. 이전 버전으로 되돌릴 때는 앱과 프론트·프록시 경로 설정을 함께 원복합니다.
+
 ### 로컬 개발 DB와 시드
 
 MySQL은 `mysql-data` 볼륨을 사용합니다. `docker compose up -d`로 시작하면 Flyway가 스키마를 적용한 뒤 개발 시드 V07~V11이 100개씩 최대 500개 팝업을 생성합니다. 서울 기준으로 월~목은 19시, 금·토는 20시, 일요일은 18시에 종료합니다. 금·토의 야간 책방·소리 전시·음반 청음회는 다음 날 00시에 종료합니다.
@@ -72,7 +80,7 @@ API-03 목록과 API-04 상세는 `visibility = 'ENABLED'`이고 `operation_ends
 
 ### API-03 빈 페이지 응답
 
-목록에 표시할 팝업이 453개일 때 `GET /popups?page=10000&size=20`은 `200 OK`를 반환합니다.
+목록에 표시할 팝업이 453개일 때 `GET /api/popups?page=10000&size=20`은 `200 OK`를 반환합니다.
 
 ```json
 {
@@ -96,19 +104,19 @@ API-03 목록과 API-04 상세는 `visibility = 'ENABLED'`이고 `operation_ends
 
 회원가입과 로그인은 인증 헤더 없이 호출합니다. 회원가입은 실제 계정을 생성하므로 같은 이메일로 다시 호출하면 409를 반환합니다. 비밀번호는 요청 전용 필드로 표시하며, 로그인 503은 빈 본문과 `Retry-After` 생략을 문서화합니다.
 
-`popup` 그룹에서는 API-03 팝업 목록(`GET /popups`)의 페이지네이션, 예약 상태, 빈 페이지와 입력 오류 예시를 확인할 수 있습니다. `Try it out`으로 인증 없이 조회할 수 있습니다. 명세는 [popup OpenAPI JSON](http://localhost:8080/v3/api-docs/popup)에서도 제공합니다.
+`popup` 그룹에서는 API-03 팝업 목록(`GET /api/popups`)의 페이지네이션, 예약 상태, 빈 페이지와 입력 오류 예시를 확인할 수 있습니다. `Try it out`으로 인증 없이 조회할 수 있습니다. 명세는 [popup OpenAPI JSON](http://localhost:8080/v3/api-docs/popup)에서도 제공합니다.
 
-API-04 팝업 상세는 같은 그룹의 `GET /popups/{popupId}`에서 확인합니다. 공개 상태이며 운영 종료 전인 팝업의 기본 정보와 회차를 반환합니다. 잘못된 ID는 `400 VALIDATION_FAILED`, 존재하지 않거나 숨김·운영 종료 상태인 팝업은 `404 POPUP_NOT_FOUND`입니다. 상세 응답은 `Cache-Control: no-store`로 제공합니다.
+API-04 팝업 상세는 같은 그룹의 `GET /api/popups/{popupId}`에서 확인합니다. 공개 상태이며 운영 종료 전인 팝업의 기본 정보와 회차를 반환합니다. 잘못된 ID는 `400 VALIDATION_FAILED`, 존재하지 않거나 숨김·운영 종료 상태인 팝업은 `404 POPUP_NOT_FOUND`입니다. 상세 응답은 `Cache-Control: no-store`로 제공합니다.
 
-API-11 회차 잔여석 조회(`GET /popups/{popupId}/time-slots`)는 동일한 `popup` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`이 필요합니다. 조회 가능한 회차가 없거나 조회 대상 회차가 전부 매진이면 `409 POPUP_SOLD_OUT`을 반환합니다. API-03·04의 예약 상태와 API-11은 현재 시각 이후에 시작하고 팝업 운영 종료 시각까지 끝나는 회차를 예약 대상으로 봅니다.
+API-11 회차 잔여석 조회(`GET /api/popups/{popupId}/time-slots`)는 동일한 `popup` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`이 필요합니다. 조회 가능한 회차가 없거나 조회 대상 회차가 전부 매진이면 `409 POPUP_SOLD_OUT`을 반환합니다. API-03·04의 예약 상태와 API-11은 현재 시각 이후에 시작하고 팝업 운영 종료 시각까지 끝나는 회차를 예약 대상으로 봅니다.
 
 API-11은 JWT 인증이 제공하는 회원 Principal과 API-09·10이 제공할 `EntryAccessVerifier`에 의존합니다. 입장 토큰 검증기를 연결하기 전에는 인증 및 헤더 확인을 통과한 요청에 `501 NOT_IMPLEMENTED`를 반환합니다. 검증 성공 결과에는 번호표 ID와 예약 타이머가 시작된 경우의 만료 시각이 포함됩니다.
 
-API-12 예약 확정(`POST /popups/{popupId}/reservations`)은 Swagger `reservation` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`, UUID 형식의 `Idempotency-Key`, 문자열 `slotId`가 필요합니다. 신규 예약은 예약 쓰기 메서드의 `SERIALIZABLE` 트랜잭션에서 회차를 잠가 예약 건수 증가와 예약 저장을 함께 커밋합니다. 최초 확정은 `201`, 이미 확정된 본인 예약은 `200`입니다.
+API-12 예약 확정(`POST /api/popups/{popupId}/reservations`)은 Swagger `reservation` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`, UUID 형식의 `Idempotency-Key`, 문자열 `slotId`가 필요합니다. 신규 예약은 예약 쓰기 메서드의 `SERIALIZABLE` 트랜잭션에서 회차를 잠가 예약 건수 증가와 예약 저장을 함께 커밋합니다. 최초 확정은 `201`, 이미 확정된 본인 예약은 `200`입니다.
 
 입장 검증기 연결 전 신규 예약은 `501 NOT_IMPLEMENTED`를 반환합니다. 기존 예약으로 처리된 새 요청 키는 Flyway V7의 `reservation_request_aliases`에 기록합니다. 이 키로 경로나 회차를 변경해 다시 제출하면 `409 IDEMPOTENCY_KEY_REUSED`를 반환합니다. DB 잠금 충돌로 롤백한 요청은 `503 SERVICE_BUSY`를 반환하며, 서버는 자동으로 재실행하지 않습니다.
 
-`common` 그룹에서 API-05 서버 시각(`GET /server-time`)을 인증 없이 조회할 수 있습니다. 응답 시각은 서울 오프셋의 ISO 8601 문자열로 밀리초까지 표시되며, `Cache-Control: no-store`를 사용합니다. [common OpenAPI JSON](http://localhost:8080/v3/api-docs/common)에서 응답 예시와 헤더를 확인할 수 있습니다.
+`common` 그룹에서 API-05 서버 시각(`GET /api/server-time`)을 인증 없이 조회할 수 있습니다. 응답 시각은 서울 오프셋의 ISO 8601 문자열로 밀리초까지 표시되며, `Cache-Control: no-store`를 사용합니다. [common OpenAPI JSON](http://localhost:8080/v3/api-docs/common)에서 응답 예시와 헤더를 확인할 수 있습니다.
 
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
@@ -120,8 +128,8 @@ Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유
 
 | API | 경로 | 성공 |
 | --- | --- | --- |
-| API-13 | `GET /reservations/{reservationId}` | `200 RESERVATION_DETAIL` |
-| API-14 | `GET /members/me/reservations?page=0&size=20` | `200 MY_RESERVATION_LIST` |
+| API-13 | `GET /api/reservations/{reservationId}` | `200 RESERVATION_DETAIL` |
+| API-14 | `GET /api/members/me/reservations?page=0&size=20` | `200 MY_RESERVATION_LIST` |
 
 API-14는 0부터 시작하며 기본 크기는 20, 허용 범위는 1~100입니다. 확정 시각 내림차순으로 조회하고 시각이 같으면 예약 ID 내림차순입니다. 목록 항목은 상세 응답의 `data`와 같은 구조입니다. ID는 문자열이고 시각은 서울 오프셋을 포함합니다. 팝업이 숨겨지거나 운영이 종료되어도 확정 예약은 조회됩니다.
 
@@ -135,7 +143,7 @@ API-14는 0부터 시작하며 기본 크기는 20, 허용 범위는 1~100입니
 
 #### 테스트 예약으로 호출하기
 
-1. 로컬 테스트 DB에 연결한 앱에서 `POST /auth/signup`으로 `reservation-owner@example.test`와 `reservation-viewer@example.test` 두 테스트 계정을 만든 뒤 각각 로그인합니다.
+1. 로컬 테스트 DB에 연결한 앱에서 `POST /api/auth/signup`으로 `reservation-owner@example.test`와 `reservation-viewer@example.test` 두 테스트 계정을 만든 뒤 각각 로그인합니다.
 2. 같은 테스트 DB(MySQL)에 [예약 조회 시드](scripts/seed-reservation-queries.sql)를 한 번 실행합니다. 아래는 DB가 `popeye-reservation-local` Compose 프로젝트에 있는 경우입니다. 시드가 출력한 `reservationId`를 사용합니다.
 
 ```bash
@@ -147,10 +155,10 @@ docker compose -p popeye-reservation-local exec -T mysql \
 3. 각 자리표시자에 두 계정의 액세스 토큰과 시드가 출력한 ID를 넣습니다. 처음 두 요청은 예약 한 건을 돌려줍니다. 마지막 두 요청은 각각 `404 RESERVATION_NOT_FOUND`와 `200` 빈 목록을 돌려줍니다.
 
 ```bash
-curl -i -H "Authorization: Bearer $OWNER_TOKEN" "http://localhost:8080/reservations/$RESERVATION_ID"
-curl -i -H "Authorization: Bearer $OWNER_TOKEN" 'http://localhost:8080/members/me/reservations?page=0&size=20'
-curl -i -H "Authorization: Bearer $VIEWER_TOKEN" "http://localhost:8080/reservations/$RESERVATION_ID"
-curl -i -H "Authorization: Bearer $VIEWER_TOKEN" 'http://localhost:8080/members/me/reservations'
+curl -i -H "Authorization: Bearer $OWNER_TOKEN" "http://localhost:8080/api/reservations/$RESERVATION_ID"
+curl -i -H "Authorization: Bearer $OWNER_TOKEN" 'http://localhost:8080/api/members/me/reservations?page=0&size=20'
+curl -i -H "Authorization: Bearer $VIEWER_TOKEN" "http://localhost:8080/api/reservations/$RESERVATION_ID"
+curl -i -H "Authorization: Bearer $VIEWER_TOKEN" 'http://localhost:8080/api/members/me/reservations'
 ```
 
 ## 기술 구성

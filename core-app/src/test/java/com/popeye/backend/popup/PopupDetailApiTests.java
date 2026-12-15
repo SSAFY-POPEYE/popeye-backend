@@ -64,7 +64,7 @@ class PopupDetailApiTests {
         insertSlot(41004, NOW.plusSeconds(16200), NOW.plusSeconds(19800), 0);
         insertSlot(41003, NOW.plusSeconds(12600), NOW.plusSeconds(16200), 0);
 
-        mvc.perform(get("/popups/{popupId}", POPUP_ID))
+        mvc.perform(get("/api/popups/{popupId}", POPUP_ID))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().json("""
@@ -96,7 +96,7 @@ class PopupDetailApiTests {
         insertPopup("ENABLED", NOW.plusSeconds(opensOffset), ENDS_AT);
         insertSlot(41003, NOW.plusSeconds(slotOffset), NOW.plusSeconds(slotOffset + 3600), booked);
 
-        mvc.perform(get("/popups/{popupId}", POPUP_ID))
+        mvc.perform(get("/api/popups/{popupId}", POPUP_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value(expectedStatus));
     }
@@ -105,7 +105,7 @@ class PopupDetailApiTests {
     void returnsAnEmptySlotListWhenNoSlotsAreRegistered() throws Exception {
         insertPopup("ENABLED", NOW.minusSeconds(1), ENDS_AT);
 
-        mvc.perform(get("/popups/{popupId}", POPUP_ID))
+        mvc.perform(get("/api/popups/{popupId}", POPUP_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.timeSlots").isArray())
                 .andExpect(jsonPath("$.data.timeSlots").isEmpty())
@@ -115,7 +115,7 @@ class PopupDetailApiTests {
     @ParameterizedTest
     @ValueSource(strings = {"abc", "-1", "0", "9223372036854775808"})
     void rejectsInvalidIdsWithTheCommonErrorContract(String invalidId) throws Exception {
-        mvc.perform(get("/popups/{popupId}", invalidId))
+        mvc.perform(get("/api/popups/{popupId}", invalidId))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
@@ -134,7 +134,7 @@ class PopupDetailApiTests {
             insertPopup(visibility, NOW.minusSeconds(3600), ended ? NOW : ENDS_AT);
         }
 
-        mvc.perform(get("/popups/{popupId}", POPUP_ID))
+        mvc.perform(get("/api/popups/{popupId}", POPUP_ID))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
@@ -148,12 +148,12 @@ class PopupDetailApiTests {
     void documentsDetailAndErrorHeadersInThePopupGroup() throws Exception {
         mvc.perform(get("/v3/api-docs/popup"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/popups'].get").exists())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}'].get.responses['200'].content['application/json']")
+                .andExpect(jsonPath("$.paths['/api/popups'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}'].get.responses['200'].content['application/json']")
                         .exists())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}'].get.responses['400'].headers['Cache-Control']")
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}'].get.responses['400'].headers['Cache-Control']")
                         .exists())
-                .andExpect(jsonPath("$.paths['/popups/{popupId}'].get.responses['404'].headers['Cache-Control']")
+                .andExpect(jsonPath("$.paths['/api/popups/{popupId}'].get.responses['404'].headers['Cache-Control']")
                         .exists());
     }
 

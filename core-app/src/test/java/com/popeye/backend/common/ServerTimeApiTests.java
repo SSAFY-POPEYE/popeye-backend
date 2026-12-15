@@ -66,7 +66,7 @@ class ServerTimeApiTests {
     void returnsUncachedPublicTimeWithSeoulOffsetAndMilliseconds(String instant, String expected) throws Exception {
         when(clock.instant()).thenReturn(Instant.parse(instant));
 
-        mvc.perform(get("/server-time"))
+        mvc.perform(get("/api/server-time"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
@@ -80,10 +80,10 @@ class ServerTimeApiTests {
         when(clock.instant()).thenReturn(
                 Instant.parse("2026-12-20T05:00:00Z"), Instant.parse("2026-12-20T05:00:01Z"));
 
-        mvc.perform(get("/server-time"))
+        mvc.perform(get("/api/server-time"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.serverTime").value("2026-12-20T14:00:00.000+09:00"));
-        mvc.perform(get("/server-time"))
+        mvc.perform(get("/api/server-time"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.serverTime").value("2026-12-20T14:00:01.000+09:00"));
         verify(clock, times(2)).instant();
@@ -91,7 +91,7 @@ class ServerTimeApiTests {
 
     @Test
     void documentsThePublicEndpointAndNoStoreHeaderInTheCommonGroup() throws Exception {
-        String operation = "$.paths['/server-time'].get";
+        String operation = "$.paths['/api/server-time'].get";
         String response = operation + ".responses['200']";
 
         mvc.perform(get("/v3/api-docs/common"))

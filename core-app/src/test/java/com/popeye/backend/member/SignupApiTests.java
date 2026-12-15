@@ -97,7 +97,7 @@ class SignupApiTests {
         var body = validRequest();
         body.put("role", "ADMIN");
 
-        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(body)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").doesNotExist());

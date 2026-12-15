@@ -69,7 +69,7 @@ class LoginOverloadTests extends LoginContractSupport {
             return true;
         }).when(passwords).matches("Example!123", "fixture-hash");
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var first = executor.submit(() -> mvc.perform(post("/auth/login")
+            var first = executor.submit(() -> mvc.perform(post("/api/auth/login")
                     .contentType(MediaType.APPLICATION_JSON).content(BODY)).andReturn().getResponse().getStatus());
             try {
                 boolean reached = entered.await(5, TimeUnit.SECONDS);
@@ -77,7 +77,7 @@ class LoginOverloadTests extends LoginContractSupport {
                 assertTrue(reached, "First request must reach password verification");
                 // When: repeated rejected requests must not release or enlarge the occupied slot.
                 for (int i = 0; i < 2; i++) {
-                    var excess = executor.submit(() -> mvc.perform(post("/auth/login")
+                    var excess = executor.submit(() -> mvc.perform(post("/api/auth/login")
                             .contentType(MediaType.APPLICATION_JSON).content(BODY)).andReturn().getResponse());
                     var response = excess.get(2, TimeUnit.SECONDS);
                     // Then
@@ -88,7 +88,7 @@ class LoginOverloadTests extends LoginContractSupport {
                     verify(passwords, times(1)).matches(anyString(), anyString());
                     verify(tokens, never()).issue(anyLong());
                 }
-                mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
                         .andExpect(status().isBadRequest())
                         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
                 verify(jdbc, times(1)).sql(anyString());
@@ -101,7 +101,7 @@ class LoginOverloadTests extends LoginContractSupport {
                 assertEquals(outcome.equals("success") ? 200 : 401, first.get(5, TimeUnit.SECONDS));
             }
             // Then: every acquired-slot termination permits a subsequent valid request.
-            mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(BODY))
+            mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(BODY))
                     .andExpect(status().isOk());
         } finally {
             release.countDown();

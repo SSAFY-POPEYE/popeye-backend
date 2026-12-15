@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import com.popeye.queue.QueueApplication;
+import com.popeye.web.ApiController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -67,7 +68,7 @@ class QueueJwtHttpAuthenticationTests {
     @Test
     void acceptsActualCoreIssuedTokenWithoutPrivateKeyDatabaseOrSession() throws Exception {
         // Given / When / Then
-        var result = mvc.perform(post("/popups/12/queue/tickets").header("Authorization", "Bearer " + TOKEN))
+        var result = mvc.perform(post("/api/popups/12/queue/tickets").header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.memberId").value(42)).andReturn();
         assertNull(result.getRequest().getSession(false));
         assertNull(result.getResponse().getHeader("Set-Cookie"));
@@ -76,10 +77,10 @@ class QueueJwtHttpAuthenticationTests {
     }
 
     static Stream<Arguments> protectedRoutes() {
-        return Stream.of(Arguments.of("POST", "/popups/12/queue/tickets"),
-                Arguments.of("POST", "/popups/12/entry"),
-                Arguments.of("POST", "/popups/12/entry/start"),
-                Arguments.of("GET", "/popups/12/me"));
+        return Stream.of(Arguments.of("POST", "/api/popups/12/queue/tickets"),
+                Arguments.of("POST", "/api/popups/12/entry"),
+                Arguments.of("POST", "/api/popups/12/entry/start"),
+                Arguments.of("GET", "/api/popups/12/me"));
     }
 
     @ParameterizedTest @MethodSource("protectedRoutes")
@@ -97,20 +98,26 @@ class QueueJwtHttpAuthenticationTests {
     @Test
     void rejectsMalformedJwtAndDoesNotReusePreviousAuthentication() throws Exception {
         // Given
-        mvc.perform(post("/popups/12/entry").header("Authorization", "Bearer " + TOKEN))
+        mvc.perform(post("/api/popups/12/entry").header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.memberId").value(42));
         // When / Then
-        mvc.perform(post("/popups/12/entry").header("Authorization", "Bearer invalid"))
+        mvc.perform(post("/api/popups/12/entry").header("Authorization", "Bearer invalid"))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(post("/popups/12/entry")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/popups/12/entry")).andExpect(status().isUnauthorized());
         assertEquals(1, probe.calls.get());
     }
 
     @Test
     void commonQueueStatusRemainsPublicWithInvalidJwt() throws Exception {
         // Given / When / Then
-        mvc.perform(get("/popups/12/queue/status").header("Authorization", "Bearer invalid"))
+        mvc.perform(get("/api/popups/12/queue/status").header("Authorization", "Bearer invalid"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.currentNumber").value(0));
+    }
+
+    @Test
+    void keepsHealthPublicAndRejectsTheUnprefixedQueuePath() throws Exception {
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        mvc.perform(get("/popups/12/queue/status")).andExpect(status().isUnauthorized());
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -118,7 +125,7 @@ class QueueJwtHttpAuthenticationTests {
         @Bean ProbeController queueAuthenticationProbe() { return new ProbeController(); }
     }
 
-    @RestController
+    @ApiController
     static class ProbeController {
         final AtomicInteger calls = new AtomicInteger();
         @PostMapping({"/popups/{id}/queue/tickets", "/popups/{id}/entry", "/popups/{id}/entry/start"})

@@ -82,7 +82,7 @@ class PopupListApiTests {
         insertSlot(101, now.plus(2, ChronoUnit.HOURS), 2, 1);
         insertSlot(102, now.plus(1, ChronoUnit.HOURS), 2, 2);
 
-        mvc.perform(get("/popups").param("page", "0").param("size", "2"))
+        mvc.perform(get("/api/popups").param("page", "0").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -105,7 +105,7 @@ class PopupListApiTests {
                 .andExpect(jsonPath("$.data.totalPages").value(2))
                 .andExpect(jsonPath("$.data.hasNext").value(true));
 
-        mvc.perform(get("/popups").param("page", "1").param("size", "2"))
+        mvc.perform(get("/api/popups").param("page", "1").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].popupId").value("99"))
@@ -114,7 +114,7 @@ class PopupListApiTests {
                 .andExpect(jsonPath("$.data.totalPages").value(2))
                 .andExpect(jsonPath("$.data.hasNext").value(false));
 
-        mvc.perform(get("/popups").param("page", "2").param("size", "2"))
+        mvc.perform(get("/api/popups").param("page", "2").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
                 .andExpect(jsonPath("$.code").value("POPUP_LIST"))
@@ -135,7 +135,7 @@ class PopupListApiTests {
         insertSlot(105, now.minus(3, ChronoUnit.HOURS), 2, 1);
         insertSlot(105, now.plus(1, ChronoUnit.HOURS), 2, 2);
 
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].popupId").value("105"))
@@ -153,7 +153,7 @@ class PopupListApiTests {
         insertSlot(106, now.minus(30, ChronoUnit.MINUTES), 2, 1);
         insertSlot(106, now.plus(1, ChronoUnit.HOURS), 2, 2);
 
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpectAll(status().isOk(),
                         jsonPath("$.data.items.length()").value(1),
                         jsonPath("$.data.items[0].popupId").value("106"),
@@ -170,7 +170,7 @@ class PopupListApiTests {
         insertPopup(115, "시작 경계 팝업", endDate, NOW.minus(1, ChronoUnit.HOURS));
         insertSlot(115, NOW.plusSeconds(startOffsetSeconds), 2, 1);
 
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpectAll(status().isOk(),
                         jsonPath("$.data.items.length()").value(1),
                         jsonPath("$.data.items[0].status").value(expectedStatus),
@@ -187,7 +187,7 @@ class PopupListApiTests {
         insertPopup(116, "예약 오픈 경계 팝업", endDate, NOW.plusSeconds(openingOffsetSeconds));
         insertSlot(116, NOW.plus(1, ChronoUnit.HOURS), 2, 1);
 
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].status").value(expectedStatus));
     }
@@ -204,7 +204,7 @@ class PopupListApiTests {
         insertPopup(108, "회차가 등록된 팝업", endDate, now.plus(2, ChronoUnit.HOURS));
         insertSlot(108, now.plus(3, ChronoUnit.HOURS), 2, 0);
 
-        mvc.perform(get("/popups").param("size", "1"))
+        mvc.perform(get("/api/popups").param("size", "1"))
                 .andExpectAll(status().isOk(),
                         jsonPath("$.data.items.length()").value(1),
                         jsonPath("$.data.items[0].popupId").value("107"),
@@ -213,7 +213,7 @@ class PopupListApiTests {
                         jsonPath("$.data.totalPages").value(2),
                         jsonPath("$.data.hasNext").value(true));
 
-        mvc.perform(get("/popups/107"))
+        mvc.perform(get("/api/popups/107"))
                 .andExpectAll(status().isOk(),
                         jsonPath("$.data.timeSlots").isArray(),
                         jsonPath("$.data.timeSlots").isEmpty(),
@@ -229,11 +229,11 @@ class PopupListApiTests {
         insertPopup(109, "목록과 상세의 공통 팝업", endDate, NOW.plusSeconds(openingOffset));
         insertSlot(109, NOW.plusSeconds(slotOffset), 2, 1);
 
-        String listBody = mvc.perform(get("/popups"))
+        String listBody = mvc.perform(get("/api/popups"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].status").value(expectedStatus))
                 .andReturn().getResponse().getContentAsString();
-        String detailBody = mvc.perform(get("/popups/109"))
+        String detailBody = mvc.perform(get("/api/popups/109"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
@@ -265,7 +265,7 @@ class PopupListApiTests {
         setVisibility(112, "ENABLED", nowUtc.minusMinutes(1));
         setVisibility(113, "ENABLED", nowUtc.plusHours(2));
 
-        mvc.perform(get("/popups").param("size", "2"))
+        mvc.perform(get("/api/popups").param("size", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(2))
                 .andExpect(jsonPath("$.data.items[0].popupId").value("110"))
@@ -313,7 +313,7 @@ class PopupListApiTests {
         setVisibility(130, "DISABLED", nowUtc.plusHours(1));
         setVisibility(131, "ENABLED", nowUtc.minusHours(1));
 
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isArray())
                 .andExpect(jsonPath("$.data.items").isEmpty())
@@ -332,19 +332,19 @@ class PopupListApiTests {
         insertSlot(140, slotStart, 2, 1);
         insertSlot(141, slotStart, 2, 1);
 
-        mvc.perform(get("/popups").param("page", "0").param("size", "1"))
+        mvc.perform(get("/api/popups").param("page", "0").param("size", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].popupId").value("140"))
                 .andExpect(jsonPath("$.data.totalPages").value(2));
 
-        mvc.perform(get("/popups").param("page", "1").param("size", "1"))
+        mvc.perform(get("/api/popups").param("page", "1").param("size", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].popupId").value("141"))
                 .andExpect(jsonPath("$.data.totalPages").value(2));
 
-        mvc.perform(get("/popups").param("page", "2").param("size", "1"))
+        mvc.perform(get("/api/popups").param("page", "2").param("size", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
                 .andExpect(jsonPath("$.data.totalPages").value(2));
@@ -361,7 +361,7 @@ class PopupListApiTests {
         setVisibility(149, "ENABLED", LocalDateTime.ofInstant(Instant.parse(endsAt), ZoneOffset.UTC));
         insertSlot(149, NOW.plus(1, ChronoUnit.HOURS), 2, 1);
 
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].operationEndDate").value(expectedEndDate));
     }
@@ -413,7 +413,7 @@ class PopupListApiTests {
     // 팝업이 없는 DB에서는 기본 페이지 정보와 빈 배열을 반환한다.
     @Test
     void returnsAnEmptyArrayAndDefaultPaginationWhenNoPopupsExist() throws Exception {
-        mvc.perform(get("/popups"))
+        mvc.perform(get("/api/popups"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isArray())
                 .andExpect(jsonPath("$.data.items").isEmpty())
@@ -428,7 +428,7 @@ class PopupListApiTests {
     @ParameterizedTest
     @CsvSource({"page,-1", "size,0", "page,1.5", "page,abc", "size,abc"})
     void rejectsInvalidPagination(String parameter, String value) throws Exception {
-        mvc.perform(get("/popups").param(parameter, value))
+        mvc.perform(get("/api/popups").param(parameter, value))
                 .andExpect(status().isBadRequest())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))

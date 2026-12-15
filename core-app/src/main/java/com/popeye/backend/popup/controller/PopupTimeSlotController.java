@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 
+import com.popeye.web.ApiController;
 import com.popeye.auth.MemberPrincipal;
 import com.popeye.backend.common.OpenApiConfig;
 import com.popeye.backend.popup.dto.PopupTimeSlotsResponse;
@@ -32,9 +33,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RestController;
 
-@RestController
+@ApiController
 class PopupTimeSlotController {
 
     private static final String ENTRY_TOKEN = "X-Entry-Token";

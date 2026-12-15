@@ -15,6 +15,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
+import static com.popeye.web.ApiRoutingConfiguration.API_PREFIX;
+
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableWebSecurity
@@ -28,10 +30,12 @@ class HttpAuthenticationConfiguration {
     @Bean
     SecurityFilterChain queueAuthentication(HttpSecurity http, JwtTokenVerifier verifier,
             @Value("${popeye.auth.cors.allowed-origins:}") String allowedOrigins) throws Exception {
-        var paths = PathPatternRequestMatcher.withDefaults();
+        var paths = PathPatternRequestMatcher.withDefaults().basePath(API_PREFIX);
+        var operationalPaths = PathPatternRequestMatcher.withDefaults();
         var publicRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/popups/{id}/queue/status"),
-                paths.matcher(HttpMethod.GET, "/actuator/health"), paths.matcher(HttpMethod.GET, "/actuator/health/**"));
+                operationalPaths.matcher(HttpMethod.GET, "/actuator/health"),
+                operationalPaths.matcher(HttpMethod.GET, "/actuator/health/**"));
         var protectedRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/popups/{id}/me"),
                 paths.matcher(HttpMethod.POST, "/popups/{id}/queue/tickets"),

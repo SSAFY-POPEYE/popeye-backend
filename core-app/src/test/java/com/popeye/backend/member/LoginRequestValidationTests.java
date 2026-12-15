@@ -57,7 +57,7 @@ class LoginRequestValidationTests extends LoginContractSupport {
         var body = validRequest();
         body.put(field, value);
         // When / Then
-        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
                 .andDo(LoginRequestValidationTests::assertFieldErrorShape)
@@ -74,7 +74,7 @@ class LoginRequestValidationTests extends LoginContractSupport {
     @DisplayName("정상 역직렬화된 요청의 여러 값 오류는 순서와 관계없이 모두 반환한다")
     void collectsAllValueErrors(String body) throws Exception {
         // Given / When / Then
-        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
                 .andDo(LoginRequestValidationTests::assertFieldErrorShape)
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -97,7 +97,7 @@ class LoginRequestValidationTests extends LoginContractSupport {
         var body = validRequest();
         body.put("email", "  " + email + "  ");
         // When / Then
-        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
                 .andDo(LoginRequestValidationTests::assertFieldErrorShape)
@@ -120,7 +120,7 @@ class LoginRequestValidationTests extends LoginContractSupport {
         if (explicitNull) body.put(field, null);
         else body.remove(field);
         // When / Then
-        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
                 .andDo(LoginRequestValidationTests::assertFieldErrorShape)
@@ -136,7 +136,7 @@ class LoginRequestValidationTests extends LoginContractSupport {
     @DisplayName("읽을 수 없거나 객체가 아닌 본문은 DB 조회 전에 400으로 거절한다")
     void rejectsUnreadableBodyBeforeDatabaseAccess(String body) throws Exception {
         // Given / When / Then
-        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
                 .andDo(LoginRequestValidationTests::assertFieldErrorShape)
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -160,7 +160,7 @@ class LoginRequestValidationTests extends LoginContractSupport {
         var body = validRequest();
         body.put(field, value);
         // When / Then
-        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
                 .andDo(LoginRequestValidationTests::assertFieldErrorShape)

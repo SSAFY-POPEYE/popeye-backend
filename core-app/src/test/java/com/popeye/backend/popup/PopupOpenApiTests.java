@@ -37,30 +37,30 @@ class PopupOpenApiTests {
     void documentsPaginationResponseSchemasAndExamples() throws Exception {
         mvc.perform(get("/v3/api-docs/popup"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/popups'].get.security").doesNotExist())
-                .andExpect(jsonPath("$.paths['/popups'].get.parameters[?(@.name == 'page')].schema.default")
+                .andExpect(jsonPath("$.paths['/api/popups'].get.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/popups'].get.parameters[?(@.name == 'page')].schema.default")
                         .value(containsInAnyOrder(0)))
-                .andExpect(jsonPath("$.paths['/popups'].get.parameters[?(@.name == 'size')].schema.default")
+                .andExpect(jsonPath("$.paths['/api/popups'].get.parameters[?(@.name == 'size')].schema.default")
                         .value(containsInAnyOrder(20)))
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json'].schema['$ref']")
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['200'].content['application/json'].schema['$ref']")
                         .value("#/components/schemas/PopupListResponse"))
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['200'].content['application/json']"
                         + ".examples.emptyPage.value.data.items").isEmpty())
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['200'].content['application/json']"
                         + ".examples.emptyPage.value.data.totalElements").value(453))
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['200'].content['application/json']"
                         + ".examples.emptyPage.value.data.hasNext").value(false))
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].content['application/json']"
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['200'].content['application/json']"
                         + ".examples.normalPage.value.data.items[0].popupId").isString())
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['200'].headers['Cache-Control'].schema.example")
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['200'].headers['Cache-Control'].schema.example")
                         .value("no-store"))
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['400'].headers['Cache-Control'].schema.example")
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['400'].headers['Cache-Control'].schema.example")
                         .value("no-store"))
                 .andExpect(jsonPath("$.components.schemas.PopupListItem.properties.status.enum")
                         .value(containsInAnyOrder("UPCOMING", "OPEN", "SOLD_OUT")))
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['400'].content['application/json'].schema['$ref']")
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['400'].content['application/json'].schema['$ref']")
                         .value("#/components/schemas/PopupValidationError"))
-                .andExpect(jsonPath("$.paths['/popups'].get.responses['400'].content['application/json']"
+                .andExpect(jsonPath("$.paths['/api/popups'].get.responses['400'].content['application/json']"
                         + ".examples.invalidPage.value.fieldErrors[0].field").value("page"));
     }
 
@@ -73,22 +73,22 @@ class PopupOpenApiTests {
         mvc.perform(get("/v3/api-docs/auth"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/auth/signup'].post").exists())
-                .andExpect(jsonPath("$.paths['/auth/login'].post").exists())
-                .andExpect(jsonPath("$.paths['/popups']").doesNotExist());
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/popups']").doesNotExist());
     }
 
     @Test
     void returnsDocumentedResponsesWithoutAuthentication() throws Exception {
         when(popupList.findPage(10000, 20)).thenReturn(PopupListResponse.of(new Data(List.of(), 10000, 20, 453, 23, false)));
 
-        mvc.perform(get("/popups").param("page", "10000"))
+        mvc.perform(get("/api/popups").param("page", "10000"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
                 .andExpect(jsonPath("$.data.page").value(10000))
                 .andExpect(jsonPath("$.data.size").value(20))
                 .andExpect(jsonPath("$.data.totalPages").value(23));
 
-        mvc.perform(get("/popups").param("page", "-1"))
+        mvc.perform(get("/api/popups").param("page", "-1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("page"))

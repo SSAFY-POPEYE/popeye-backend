@@ -8,6 +8,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springdoc.core.models.GroupedOpenApi;
 
+import static com.popeye.web.ApiRoutingConfiguration.API_PREFIX;
+
 @Configuration(proxyBeanMethods = false)
 public class OpenApiConfig {
 
@@ -25,7 +27,7 @@ public class OpenApiConfig {
     GroupedOpenApi authApiGroup() {
         return GroupedOpenApi.builder()
                 .group("auth")
-                .pathsToMatch("/auth/signup", "/auth/login")
+                .pathsToMatch(API_PREFIX + "/auth/signup", API_PREFIX + "/auth/login")
                 .build();
     }
 
@@ -33,7 +35,8 @@ public class OpenApiConfig {
     GroupedOpenApi popupApiGroup() {
         return GroupedOpenApi.builder()
                 .group("popup")
-                .pathsToMatch("/popups", "/popups/{popupId}", "/popups/{popupId}/time-slots", "/host/popups")
+                .pathsToMatch(API_PREFIX + "/popups", API_PREFIX + "/popups/{popupId}",
+                        API_PREFIX + "/popups/{popupId}/time-slots", API_PREFIX + "/host/popups")
                 .build();
     }
 
@@ -41,7 +44,8 @@ public class OpenApiConfig {
     GroupedOpenApi reservationApiGroup() {
         return GroupedOpenApi.builder()
                 .group("reservation")
-                .pathsToMatch("/popups/{popupId}/reservations", "/reservations/{reservationId}", "/members/me/reservations")
+                .pathsToMatch(API_PREFIX + "/popups/{popupId}/reservations",
+                        API_PREFIX + "/reservations/{reservationId}", API_PREFIX + "/members/me/reservations")
                 .build();
     }
 
@@ -49,7 +53,7 @@ public class OpenApiConfig {
     GroupedOpenApi commonApiGroup() {
         return GroupedOpenApi.builder()
                 .group("common")
-                .pathsToMatch("/server-time")
+                .pathsToMatch(API_PREFIX + "/server-time")
                 .build();
     }
 }

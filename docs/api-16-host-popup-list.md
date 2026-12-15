@@ -1,11 +1,11 @@
 # API-16 관리하는 팝업 목록
 
-`GET /host/popups`는 Bearer JWT의 회원 ID로 자신이 등록한 팝업을 조회한다. 별도 진행자 권한, 요청 본문, Idempotency-Key는 필요하지 않다. `ownerId`·`memberId` 쿼리는 무시하며 조회 범위를 변경하지 않는다.
+`GET /api/host/popups`는 Bearer JWT의 회원 ID로 자신이 등록한 팝업을 조회한다. 별도 진행자 권한, 요청 본문, Idempotency-Key는 필요하지 않다. `ownerId`·`memberId` 쿼리는 무시하며 조회 범위를 변경하지 않는다.
 
 ## 요청과 페이지
 
 ```http
-GET /host/popups?page=0&size=20
+GET /api/host/popups?page=0&size=20
 Authorization: Bearer <access-token>
 ```
 

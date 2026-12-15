@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
+import com.popeye.web.ApiController;
 import com.popeye.backend.popup.dto.PopupDetailResponse;
 import com.popeye.backend.popup.dto.PopupValidationError;
 import com.popeye.backend.popup.dto.PopupValidationError.FieldError;
@@ -24,9 +25,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RestController;
 
-@RestController
+@ApiController
 @Tag(name = "팝업", description = "인증 없이 조회하는 공개 팝업 API")
 class PopupDetailController {
 

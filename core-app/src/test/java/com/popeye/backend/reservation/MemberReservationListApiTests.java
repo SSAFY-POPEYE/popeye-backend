@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class MemberReservationListApiTests {
 
-    private static final String PATH = "/members/me/reservations";
+    private static final String PATH = "/api/members/me/reservations";
     private static final Instant SLOT_START = Instant.parse("2030-06-02T04:00:00Z");
     private static final Instant RECENT = Instant.parse("2030-06-01T05:00:40Z");
     private static final JsonMapper JSON = new JsonMapper();
@@ -70,7 +70,7 @@ class MemberReservationListApiTests {
                 .andExpect(jsonPath("$.data.totalPages").value(2))
                 .andExpect(jsonPath("$.data.hasNext").value(true))
                 .andReturn().getResponse();
-        var detail = mvc.perform(get("/reservations/42031").header(HttpHeaders.AUTHORIZATION, bearer()))
+        var detail = mvc.perform(get("/api/reservations/42031").header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk()).andReturn().getResponse();
         assertThat(JSON.readTree(first.getContentAsString()).at("/data/items/0"))
                 .isEqualTo(JSON.readTree(detail.getContentAsString()).at("/data"));
