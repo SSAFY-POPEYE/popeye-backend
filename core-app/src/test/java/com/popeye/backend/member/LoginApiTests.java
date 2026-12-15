@@ -140,10 +140,10 @@ class LoginApiTests extends LoginContractSupport {
         signup.put("birthDate", "2000-01-01");
         signup.put("gender", "UNDISCLOSED");
         signup.put("phone", "01012345678");
-        var registered = mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+        var registered = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(signup)))
                 .andExpect(status().isCreated()).andReturn().getResponse();
-        long registeredId = JSON.readTree(registered.getContentAsString()).path("memberId").asLong();
+        long registeredId = JSON.readTree(registered.getContentAsString()).path("data").path("memberId").asLong();
         // When / Then
         login(credentials(registeredEmail, PASSWORD)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.member.memberId").value(registeredId))

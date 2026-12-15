@@ -75,13 +75,13 @@ class PopupTimeSlotApiTests {
     @BeforeEach
     void createMemberAndPopup() throws Exception {
         var json = new JsonMapper();
-        var signup = mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+        var signup = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"email":"popup-time-slots@example.test","password":"Example!123","name":"테스트 회원",
                                  "birthDate":"2000-01-01","gender":"UNDISCLOSED","phone":"01012345678"}
                                 """))
                 .andExpect(status().isCreated()).andReturn().getResponse();
-        memberId = json.readTree(signup.getContentAsString()).path("memberId").asLong();
+        memberId = json.readTree(signup.getContentAsString()).path("data").path("memberId").asLong();
 
         var login = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("""

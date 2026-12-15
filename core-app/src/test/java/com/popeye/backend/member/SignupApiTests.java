@@ -60,19 +60,28 @@ class SignupApiTests {
     }
 
     @Test
-    void createsMemberWithTrimmedEmailAndReturnsOnlyMemberId() throws Exception {
+    void createsMemberWithNormalizedEmailAndReturnsNotionSuccessEnvelope() throws Exception {
         // Given
         var body = validRequest();
-        body.put("email", "  " + EMAIL + "  ");
+        body.put("email", "  API01-MEMBER@EXAMPLE.TEST  ");
         // When
-        var response = mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+        var response = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsString(body)))
-                .andExpect(status().isCreated()).andReturn().getResponse();
+                .andExpect(status().isCreated())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().doesNotExist("Set-Cookie"))
+                .andReturn().getResponse();
         // Then
         var json = JSON.readTree(response.getContentAsString());
-        long memberId = json.get("memberId").asLong();
+        assertEquals("SIGNUP_COMPLETED", json.get("code").asString());
+        assertEquals(2, json.size());
+        var data = json.get("data");
+        assertEquals(1, data.size());
+        assertTrue(data.get("memberId").isString());
+        assertTrue(data.get("memberId").asString().matches("[1-9][0-9]*"));
+        long memberId = Long.parseLong(data.get("memberId").asString());
         assertTrue(memberId > 0);
-        assertEquals(1, json.size());
         var row = jdbc.sql("SELECT email, name, birth_date, gender, phone FROM users WHERE id = ?")
                 .param(memberId).query().singleRow();
         assertEquals(EMAIL, row.get("email"));
@@ -87,8 +96,10 @@ class SignupApiTests {
         // Given
         long before = countMembers();
         // When / Then
-        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[*].field").value(
                         hasItems("email", "password", "name", "birthDate", "gender", "phone")));
@@ -99,9 +110,8 @@ class SignupApiTests {
         return Stream.of(
                 Arguments.of("email", "bad-email"), Arguments.of("email", " "),
                 Arguments.of("email", "api01-" + "a".repeat(240) + "@example.test"),
-                Arguments.of("password", "1234567"), Arguments.of("password", "a".repeat(17)),
-                Arguments.of("password", "abcd efgh"), Arguments.of("password", "비밀번호12345"),
-                Arguments.of("password", "abcd\tefgh"), Arguments.of("password", "abcd\nefgh"),
+                Arguments.of("password", "1234567"), Arguments.of("password", "a".repeat(73)),
+                Arguments.of("password", "한".repeat(24) + "a"), Arguments.of("password", "😀".repeat(19)),
                 Arguments.of("name", "  "), Arguments.of("name", "a".repeat(101)),
                 Arguments.of("birthDate", "2026-12-11"), Arguments.of("birthDate", "2026-12-12"),
                 Arguments.of("birthDate", "2026-02-30"), Arguments.of("birthDate", "invalid"),
@@ -110,29 +120,40 @@ class SignupApiTests {
                 Arguments.of("phone", "123456789012"), Arguments.of("phone", "０１０１２３４５６７８"));
     }
 
-    @ParameterizedTest @MethodSource("invalidFields")
+    @ParameterizedTest(name = "invalid {0}: {index}") @MethodSource("invalidFields")
     void rejectsInvalidFieldWithoutSavingMember(String field, String value) throws Exception {
         // Given
         var body = validRequest();
         body.put(field, value);
         long before = countMembers();
         // When / Then
-        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem(field)));
         assertEquals(before, countMembers());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"12345678", "abcdefghijklmnop", "!@#$%^&*", "ABCDEFGH"})
-    void acceptsPasswordLengthBoundariesWithoutRequiringCharacterCombinations(String password) throws Exception {
+    static Stream<String> acceptedPasswords() {
+        return Stream.of("12345678", "abcdefghijklmnop", "!@#$%^&*", "ABCDEFGH", "a".repeat(17),
+                "a".repeat(71), "a".repeat(72), "한".repeat(24), "😀".repeat(18), "비밀번호가나다라",
+                " padded pass ", "abcd efgh", "abcd\tefgh", "abcd\nefgh");
+    }
+
+    @ParameterizedTest(name = "accepted password case {index}") @MethodSource("acceptedPasswords")
+    void acceptsPasswordsWithin72Utf8BytesAndHashesTheUnchangedInput(String password) throws Exception {
         // Given
         var body = validRequest();
         body.put("password", password);
         // When / Then
-        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsString(body))).andExpect(status().isCreated());
+        String stored = jdbc.sql("SELECT password_hash FROM users WHERE email=?")
+                .param(EMAIL).query(String.class).single();
+        assertTrue(BcryptTestPasswords.ENCODER.matches(password, stored));
+        if (!password.equals(password.strip())) assertFalse(BcryptTestPasswords.ENCODER.matches(password.strip(), stored));
     }
 
     @ParameterizedTest @ValueSource(strings = {"FEMALE", "MALE", "UNDISCLOSED"})
@@ -143,22 +164,24 @@ class SignupApiTests {
         body.put("birthDate", "2026-12-10");
         body.put("phone", "0212345678");
         // When / Then
-        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsString(body))).andExpect(status().isCreated());
     }
 
     @Test
     void rejectsRepeatAndCaseVariantEmailsAsDuplicates() throws Exception {
         // Given
-        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsString(validRequest()))).andExpect(status().isCreated());
         // When / Then
         for (String email : List.of(EMAIL, "  API01-MEMBER@EXAMPLE.TEST  ")) {
             var body = validRequest();
             body.put("email", email);
-            mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+            mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                             .content(JSON.writeValueAsString(body)))
                     .andExpect(status().isConflict())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                    .andExpect(header().string("Cache-Control", "no-store"))
                     .andExpect(jsonPath("$.code").value("EMAIL_DUPLICATED"))
                     .andExpect(jsonPath("$.fieldErrors").isEmpty());
         }
@@ -178,7 +201,7 @@ class SignupApiTests {
             for (int i = 0; i < 4; i++) {
                 futures.add(executor.submit(() -> {
                     assertTrue(start.await(10, TimeUnit.SECONDS));
-                    return mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON).content(body))
+                    return mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(body))
                             .andReturn().getResponse().getStatus();
                 }));
             }
@@ -200,7 +223,7 @@ class SignupApiTests {
         for (String email : List.of(EMAIL, "api01-second@example.test")) {
             var body = validRequest();
             body.put("email", email);
-            mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+            mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                     .content(JSON.writeValueAsString(body))).andExpect(status().isCreated());
             hashes.add(jdbc.sql("SELECT password_hash FROM users WHERE email = ?")
                     .param(email).query(String.class).single());
@@ -221,10 +244,35 @@ class SignupApiTests {
         // Given
         long before = countMembers();
         // When / Then
-        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON).content("{"))
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("{"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         assertEquals(before, countMembers());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"email", "password", "name", "birthDate", "gender", "phone"})
+    void rejectsExplicitNullRequiredFieldsWithoutSaving(String field) throws Exception {
+        // Given
+        var body = validRequest();
+        body.put(field, null);
+        long before = countMembers();
+        // When / Then
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(body)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem(field)));
+        assertEquals(before, countMembers());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"0212345678", "01012345678"})
+    void preservesTenAndElevenDigitPhoneStringsIncludingLeadingZero(String phone) throws Exception {
+        // Given
+        var body = validRequest();
+        body.put("phone", phone);
+        // When / Then
+        mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(body)))
+                .andExpect(status().isCreated());
+        assertEquals(phone, jdbc.sql("SELECT phone FROM users WHERE email=?").param(EMAIL).query(String.class).single());
     }
 
     private Map<String, Object> validRequest() {
