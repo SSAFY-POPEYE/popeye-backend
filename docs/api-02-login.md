@@ -26,9 +26,11 @@
 ```json
 {
   "accessToken": "<JWT>",
-  "member": { "memberId": 1, "name": "가입회원" }
+  "member": { "memberId": 1, "name": "가입회원", "role": "USER" }
 }
 ```
+
+`member.role`은 DB에 저장된 회원 역할이다. 일반 회원은 `USER`, 서비스 관리자는 `ADMIN`이다. 기존 회원과 신규 가입자의 기본값은 `USER`이며, 관리자 역할은 지정된 계정에 DB에서 부여한다.
 
 | 상태 | 응답 |
 | --- | --- |
@@ -67,6 +69,6 @@
 
 ## 검증 환경과 적용
 
-제공 테스트는 수정하지 않는다. 로그인 테스트는 테스트용 PEM과 고정 Clock, TTL `120s`, 한도 `1`을 주입한다. 이 수치는 운영 정책이 아니다. 기존 회귀·시드 HTTP 테스트도 필수 설정이 필요하므로, CI는 `scripts/ci/prepare_auth_test_env.sh`로 저장소 밖의 임시 키와 같은 테스트 전용 설정을 공급한다.
+로그인 테스트는 테스트용 PEM과 고정 Clock, TTL `120s`, 한도 `1`을 주입한다. 이 수치는 운영 정책이 아니다. 기존 회귀·시드 HTTP 테스트도 필수 설정이 필요하므로, CI는 `scripts/ci/prepare_auth_test_env.sh`로 저장소 밖의 임시 키와 같은 테스트 전용 설정을 공급한다.
 
-키와 필수 설정을 준비한 뒤 핵심 앱 JAR를 배포한다. DB 마이그레이션은 없다. 이전 PBKDF2 전용 JAR는 신규 bcrypt 계정을 검증할 수 없으므로 JAR만 되돌리는 방식은 로그인 호환 복구가 아니다. 적용 전 전제와 복구 방법은 [bcrypt 전환](bcrypt-password-hash.md)을 참고한다. 실행 명령·Red/Green 결과·테스트 불변 확인은 PR 본문에 기록한다.
+키와 필수 설정을 준비하고 새 앱이 로그인 요청을 받기 전에 Flyway 마이그레이션 `V9__add_user_role.sql`을 적용한다. 이전 PBKDF2 전용 JAR는 신규 bcrypt 계정을 검증할 수 없으므로 JAR만 되돌리는 방식은 로그인 호환 복구가 아니다. 적용 전 전제와 복구 방법은 [bcrypt 전환](bcrypt-password-hash.md)을 참고한다. 실행 명령과 Red/Green 결과는 PR 본문에 기록한다.

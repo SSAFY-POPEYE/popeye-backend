@@ -73,13 +73,28 @@ class SignupApiTests {
         long memberId = json.get("memberId").asLong();
         assertTrue(memberId > 0);
         assertEquals(1, json.size());
-        var row = jdbc.sql("SELECT email, name, birth_date, gender, phone FROM users WHERE id = ?")
+        var row = jdbc.sql("SELECT email, name, birth_date, gender, phone, role FROM users WHERE id = ?")
                 .param(memberId).query().singleRow();
         assertEquals(EMAIL, row.get("email"));
         assertEquals("가입회원", row.get("name"));
         assertEquals("2000-01-01", row.get("birth_date").toString());
         assertEquals("UNDISCLOSED", row.get("gender"));
         assertEquals("01012345678", row.get("phone"));
+        assertEquals("USER", row.get("role"));
+    }
+
+    @Test
+    void doesNotGrantAdminRoleFromSignupRequest() throws Exception {
+        var body = validRequest();
+        body.put("role", "ADMIN");
+
+        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(body)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").doesNotExist());
+
+        assertEquals("USER", jdbc.sql("SELECT role FROM users WHERE email = ?")
+                .param(EMAIL).query(String.class).single());
     }
 
     @Test

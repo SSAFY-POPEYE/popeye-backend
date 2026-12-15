@@ -49,7 +49,9 @@ class LoginController {
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "로그인 성공",
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = LoginService.LoginResponse.class),
-                        examples = @ExampleObject(value = "{\"accessToken\":\"<RS256 JWT>\",\"member\":{\"memberId\":1,\"name\":\"가입회원\"}}"))),
+                        examples = @ExampleObject(value = """
+                                {"accessToken":"<RS256 JWT>","member":{"memberId":1,"name":"가입회원","role":"USER"}}
+                                """))),
         @ApiResponse(responseCode = "400", description = "필수값·형식·JSON 타입 오류. 식별 가능한 필드를 fieldErrors에 반환",
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class),
                         examples = @ExampleObject(value = "{\"code\":\"VALIDATION_FAILED\",\"message\":\"로그인 입력값을 확인해 주세요.\",\"fieldErrors\":[{\"field\":\"password\",\"reason\":\"비밀번호를 입력해 주세요.\"}]}"))),
