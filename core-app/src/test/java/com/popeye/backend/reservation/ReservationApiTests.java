@@ -232,14 +232,14 @@ class ReservationApiTests {
     }
 
     private Member register(String email) throws Exception {
-        var signup = mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
+        var signup = mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("""
                 {"email":"%s","password":"Example!123","name":"예약 회원",
                  "birthDate":"2000-01-01","gender":"UNDISCLOSED","phone":"01012345678"}
                 """.formatted(email))).andExpect(status().isCreated()).andReturn().getResponse();
         var login = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content("""
                 {"email":"%s","password":"Example!123"}
                 """.formatted(email))).andExpect(status().isOk()).andReturn().getResponse();
-        return new Member(JSON.readTree(signup.getContentAsString()).path("memberId").asLong(),
+        return new Member(JSON.readTree(signup.getContentAsString()).path("data").path("memberId").asLong(),
                 "Bearer " + JSON.readTree(login.getContentAsString()).path("accessToken").asString());
     }
 

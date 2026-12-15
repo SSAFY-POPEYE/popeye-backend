@@ -205,7 +205,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         verify(popups).findPage(anyInt(), anyInt());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"/auth/login", "/auth/signup"})
+    @ParameterizedTest @ValueSource(strings = {"/auth/login", "/api/auth/signup"})
     void staleTokenDoesNotPreventPublicCredentialSubmission(String path) throws Exception {
         // Given / When / Then: existing input validation remains responsible for the empty form.
         mvc.perform(post(path).header("Authorization", "Bearer invalid")

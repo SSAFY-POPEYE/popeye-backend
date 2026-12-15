@@ -72,7 +72,7 @@ class PopupOpenApiTests {
 
         mvc.perform(get("/v3/api-docs/auth"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/auth/signup'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/signup'].post").exists())
                 .andExpect(jsonPath("$.paths['/auth/login'].post").exists())
                 .andExpect(jsonPath("$.paths['/popups']").doesNotExist());
     }
