@@ -37,9 +37,8 @@ public class HostPopupDetailService {
             var timeSlots = slots.stream().map(slot -> new TimeSlot(Long.toString(slot.slotId()),
                     slot.startsAt().atZone(SEOUL).toOffsetDateTime(),
                     slot.endsAt().atZone(SEOUL).toOffsetDateTime(), slot.capacity())).toList();
-            Status status = !now.isBefore(popup.endsAt()) ? Status.ENDED
-                    : Status.valueOf(BookingStatusPolicy.of(popup.opensAt(),
-                            slots.stream().anyMatch(OwnedSlotRow::available), now).name());
+            Status status = HostPopupStatusPolicy.of(popup.endsAt(), popup.opensAt(),
+                    slots.stream().anyMatch(OwnedSlotRow::available), now);
             return new HostPopupDetailResponse("HOST_POPUP_DETAIL", new Detail(Long.toString(popup.popupId()),
                     popup.name(), popup.location(), popup.description(), popup.startDate(),
                     popup.endsAt().minus(1, ChronoUnit.MICROS).atZone(SEOUL).toLocalDate(),

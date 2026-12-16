@@ -5,7 +5,7 @@
 - 이슈: [#72](https://github.com/SSAFY-POPEYE/popeye-backend/issues/72)
 - 브랜치: `feat/72-host-popup-detail`. 신규 기능이므로 feat 유형을 사용했다.
 - 기준 main: `695420ddcdafeef15d37fa67767ae7113f518610` (API-16 전환 PR #71 포함).
-- 범위: 테스트 작성·실행과 Red 확인. 기능 구현·운영 소스·설정·스키마 변경 없음.
+- 이 문서는 구현 전 테스트 작성·실행과 Red 확인 기록이다. 이후 구현·리뷰 반영 검증 결과는 PR #73의 테스트 항목을 참고한다.
 
 ## 검증 계약
 
@@ -36,28 +36,26 @@ capacity는 등록 정원이다. bookedCount나 remainingCapacity로 대체하�
 
 JWT probe의 테스트 전용 보안 체인은 probe GET/POST 두 경로에만 적용된다. 실제 API-17 요청을 대신 처리하는 테스트 컨트롤러나 가짜 기능 구현은 추가하지 않았다. 기존 관리 목록 fixture·테스트 RSA 키·이동 시계를 재사용하며 DB 사례는 테스트 트랜잭션으로 롤백된다.
 
-## 작업 위치 및 실행
+## 실행 방법
 
-원본 `.git` 쓰기 제한을 앞선 작업에서 확인했으므로 GitHub에서 main 기준 브랜치를 생성하고 `C:\workspace\popeye-host-detail-72`에 clone하여 작업했다. 원본 `C:\SSAFY\popeye-backend`와 다른 작업 체크아웃은 수정하지 않았다. 테스트 변경은 커밋·push하지 않았다.
+저장소 루트에서 Java 21과 Gradle Wrapper를 사용한다. 격리된 MySQL·Redis와 테스트 전용 JWT 키를 준비하고 DB 접속 정보·키 경로·TTL·로그인 상한을 실행 프로세스의 환경변수로 공급한다. 운영 DB·설정은 사용하지 않는다.
 
-Java 21 / Gradle 9.9.3 / MySQL 8.0.36을 사용한다. loopback 임시 서버 127.0.0.1:33157과 전용 popeye_signup_test 스키마를 이용하며 운영 DB에는 접근하지 않는다. 테스트 키·TTL 120초·로그인 상한 1은 프로세스 환경변수로 공급한다. 기존 Gradle 캐시와 Mockito javaagent init script를 사용한다.
+초기 테스트 작성 세션은 별도 체크아웃에서 Java 21 / Gradle 9.9.3 / MySQL 8.0.36을 사용했다. 테스트 키·TTL 120초·로그인 상한 1은 검증 전용 값이다. 해당 세션의 체크아웃·캐시·추가 실행 설정·로그의 로컬 경로는 [PR #73](https://github.com/SSAFY-POPEYE/popeye-backend/pull/73)에 보존했다.
 
-```powershell
-& 'C:\Users\junhe\.gradle\wrapper\dists\gradle-9.9.3-bin\190gi9k6l4f1fob4sut7oct5\gradle-9.9.3\bin\gradle.bat' `
-  -g C:\workspace\popeye-login-api02\gradle-home `
-  -I C:\workspace\popeye-login-api02\test-agent.gradle `
-  :core-app:test `
-  --tests 'com.popeye.backend.popup.HostPopupDetail*Tests' `
-  --tests 'com.popeye.backend.popup.HostPopupList*Tests' `
-  --tests 'com.popeye.backend.popup.PopupCreate*Tests' `
-  --tests com.popeye.backend.popup.PopupListApiTests `
-  --tests com.popeye.backend.popup.PopupDetailApiTests `
-  --tests com.popeye.backend.popup.PopupOpenApiTests `
-  --tests com.popeye.backend.member.JwtHttpAuthenticationTests `
-  --offline --no-daemon
+```sh
+./gradlew :core-app:test \
+  --tests 'com.popeye.backend.popup.HostPopupDetail*Tests' \
+  --tests 'com.popeye.backend.popup.HostPopupList*Tests' \
+  --tests 'com.popeye.backend.popup.PopupCreate*Tests' \
+  --tests com.popeye.backend.popup.PopupListApiTests \
+  --tests com.popeye.backend.popup.PopupDetailApiTests \
+  --tests com.popeye.backend.popup.PopupOpenApiTests \
+  --tests com.popeye.backend.member.JwtHttpAuthenticationTests
 ```
 
-## 실행 결과
+Windows PowerShell에서는 `./gradlew.bat`을 사용하고 줄 연결은 백틱으로 바꾼다. 전체 검증은 `./gradlew cleanTest build`로 실행한다.
+
+## 구현 전 Red 실행 결과
 
 | 테스트 | 실행 | 통과 | 실패 |
 | --- | ---: | ---: | ---: |
@@ -76,14 +74,14 @@ Java 21 / Gradle 9.9.3 / MySQL 8.0.36을 사용한다. loopback 임시 서버 12
 | PopupOpenApiTests | 5 | 5 | 0 |
 | 합계 | 344 | 310 | 34 |
 
-컴파일·Spring 초기화·Flyway·실제 MySQL 연결은 성공했다. API-17 경로 구현이 없어 정상 상세 요청 24건과 ID 검증 9건이 기대 응답 대신 404로 실패한다. 타인·미존재의 경우도 단순 404가 아니라 명세의 POPUP_NOT_FOUND 오류 본문을 요구하므로 현재 일반 미등록 경로 응답은 계약을 충족하지 못한다. Swagger 경로 검증 1건도 실패한다.
+초기 테스트 작성 당시 컴파일·Spring 초기화·Flyway·실제 MySQL 연결은 성공했다. API-17 경로 구현이 없어 정상 상세 요청 24건과 ID 검증 9건이 기대 응답 대신 404로 실패했다. 타인·미존재의 경우도 단순 404가 아니라 명세의 POPUP_NOT_FOUND 오류 본문을 요구하므로 일반 미등록 경로 응답은 계약을 충족하지 못했다. Swagger 경로 검증 1건도 실패했다.
 
-신규 인증 오류 9건과 기존 API-15·16·공개 조회·JWT 테스트는 모두 통과했다. JWT probe 이동 후에도 기존 인증 테스트 40건이 통과함을 확인했다. 현재는 기능 부재로 인한 TDD Red이며 구현 완료를 뜻하지 않는다. 실패하는 HTTP 상태 검사 뒤의 응답·저장 검증까지 실행되었다고 해석하지 않는다.
+신규 인증 오류 9건과 기존 API-15·16·공개 조회·JWT 테스트는 모두 통과했다. JWT probe 이동 후에도 기존 인증 테스트 40건이 통과함을 확인했다. 위 표는 구현 전 기능 부재로 인한 TDD Red 기록이다. 실패하는 HTTP 상태 검사 뒤의 응답·저장 검증까지 실행되었다고 해석하지 않는다.
 
-- 로그: `C:\workspace\popeye-host-detail-72-red.log`
+- 초기 실행 로그의 로컬 위치는 PR #73에 기록했다.
 - HTML: `core-app/build/reports/tests/test/index.html`
 - XML: `core-app/build/test-results/test/`
 - `git diff --check` 통과. 운영 소스·설정·스키마 변경 없음.
-- 전체 build와 원격 CI는 미실행. 테스트 실패 무시·비활성화 옵션 없음.
+- 초기 테스트 작성 단계에서는 전체 build와 원격 CI를 실행하지 않았다. 테스트 실패 무시·비활성화 옵션은 사용하지 않았다.
 - 전용 스키마의 회원·팝업 생성 결과 기록이 모두 0건임을 확인한 후 스키마를 삭제했다. 임시 MySQL을 정상 종료하고 실행용 RSA 키를 정리했다.
-- 원격에는 이슈·브랜치만 생성했으며 테스트 변경은 로컬 체크아웃에 있다. 커밋·push·PR은 진행하지 않았다.
+- 초기 테스트 작성 단계에서는 이슈·브랜치만 생성하고 테스트 변경을 로컬 체크아웃에 보존했다. 이후 구현 커밋과 PR에 제공 테스트를 함께 반영했다.
