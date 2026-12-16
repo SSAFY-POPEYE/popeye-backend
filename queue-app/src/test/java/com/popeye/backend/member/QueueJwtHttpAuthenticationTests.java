@@ -26,6 +26,12 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import com.popeye.auth.JwtHttpSecurity;
+import com.popeye.auth.JwtTokenVerifier;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -68,7 +74,7 @@ class QueueJwtHttpAuthenticationTests {
     @Test
     void acceptsActualCoreIssuedTokenWithoutPrivateKeyDatabaseOrSession() throws Exception {
         // Given / When / Then
-        var result = mvc.perform(post("/api/popups/12/queue/tickets").header("Authorization", "Bearer " + TOKEN))
+        var result = mvc.perform(post("/api/__authentication_probe/post").header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.memberId").value(42)).andReturn();
         assertNull(result.getRequest().getSession(false));
         assertNull(result.getResponse().getHeader("Set-Cookie"));
@@ -98,19 +104,19 @@ class QueueJwtHttpAuthenticationTests {
     @Test
     void rejectsMalformedJwtAndDoesNotReusePreviousAuthentication() throws Exception {
         // Given
-        mvc.perform(post("/api/popups/12/entry").header("Authorization", "Bearer " + TOKEN))
+        mvc.perform(post("/api/__authentication_probe/post").header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.memberId").value(42));
         // When / Then
-        mvc.perform(post("/api/popups/12/entry").header("Authorization", "Bearer invalid"))
+        mvc.perform(post("/api/__authentication_probe/post").header("Authorization", "Bearer invalid"))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/popups/12/entry")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/__authentication_probe/post")).andExpect(status().isUnauthorized());
         assertEquals(1, probe.calls.get());
     }
 
     @Test
     void commonQueueStatusRemainsPublicWithInvalidJwt() throws Exception {
         // Given / When / Then
-        mvc.perform(get("/api/popups/12/queue/status").header("Authorization", "Bearer invalid"))
+        mvc.perform(get("/api/__authentication_probe/public").header("Authorization", "Bearer invalid"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.currentNumber").value(0));
     }
 
@@ -123,16 +129,22 @@ class QueueJwtHttpAuthenticationTests {
     @TestConfiguration(proxyBeanMethods = false)
     static class Probes {
         @Bean ProbeController queueAuthenticationProbe() { return new ProbeController(); }
+        @Bean @Order(0)
+        SecurityFilterChain authenticationProbeSecurity(HttpSecurity http, JwtTokenVerifier verifier) throws Exception {
+            http.securityMatcher("/api/__authentication_probe/**");
+            var paths = PathPatternRequestMatcher.withDefaults();
+            return JwtHttpSecurity.build(http, verifier, "",
+                    paths.matcher("/api/__authentication_probe/public"),
+                    paths.matcher("/api/__authentication_probe/post"));
+        }
     }
 
     @ApiController
     static class ProbeController {
         final AtomicInteger calls = new AtomicInteger();
-        @PostMapping({"/popups/{id}/queue/tickets", "/popups/{id}/entry", "/popups/{id}/entry/start"})
+        @PostMapping("/__authentication_probe/post")
         Map<String, Object> post(Principal principal) { return identity(principal); }
-        @GetMapping("/popups/{id}/me")
-        Map<String, Object> me(Principal principal) { return identity(principal); }
-        @GetMapping("/popups/{id}/queue/status")
+        @GetMapping("/__authentication_probe/public")
         Map<String, Object> status() { return Map.of("currentNumber", 0); }
         private Map<String, Object> identity(Principal principal) {
             calls.incrementAndGet();

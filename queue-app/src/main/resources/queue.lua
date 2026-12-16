@@ -1,0 +1,205 @@
+-- All keys use one Redis hash tag so ticket, deadline and global/per-popup slot changes are atomic.
+local a = cjson.decode(ARGV[1])
+local marker = KEYS[1]
+if redis.call('GET', marker) ~= a.generation then
+    return cjson.encode({status=503, code='SERVICE_BUSY', fenced=true})
+end
+local root = '{popeye-queue}:' .. a.generation .. ':'
+local ns, nn = a.nowSec, a.nowNano
+local popup = a.popup
+local function key(kind, p) return root .. kind .. ':' .. (p or popup) end
+local function reached(s, n) return ns > s or (ns == s and nn >= n) end
+local function save(t) redis.call('HSET', key('tickets', t.popup), t.id, cjson.encode(t)) end
+local function release(t)
+    redis.call('SREM', root .. 'active', t.popup .. '|' .. t.id)
+    redis.call('SREM', key('active', t.popup), t.id)
+    redis.call('ZREM', root .. 'deadlines', t.popup .. '|' .. t.id)
+end
+local function deadline(t, s, n)
+    redis.call('ZADD', root .. 'deadlines', s + n / 1000000000, t.popup .. '|' .. t.id)
+end
+local function refresh(t)
+    if t.entryId and not t.startSec and reached(t.autoSec, t.enterNano) then
+        t.startSec, t.startNano = t.autoSec, t.enterNano
+        t.expireSec = t.startSec + a.duration
+        if t.state == 'ENTERED' then deadline(t, t.expireSec, t.startNano) end
+    end
+    if t.state == 'CALLED' and reached(t.callSec + a.grace, t.callNano) then
+        t.state = 'MISSED'; release(t)
+    elseif t.state == 'ENTERED' and t.startSec and reached(t.expireSec, t.startNano) and not t.pending then
+        t.state = 'EXPIRED'; release(t)
+    end
+    save(t)
+    return t
+end
+local function load(id, p)
+    if not id then return nil end
+    local raw = redis.call('HGET', key('tickets', p), id)
+    if raw then return refresh(cjson.decode(raw)) end
+end
+local function current()
+    return load(redis.call('HGET', key('current'), a.member))
+end
+local function fail(status, code) return cjson.encode({status=status, code=code}) end
+local function state(t, status)
+    local codes = {WAITING='QUEUE_WAITING', CALLED='QUEUE_READY', MISSED='TURN_MISSED',
+        ENTERED='ENTRY_GRANTED', EXPIRED='ENTRY_EXPIRED', COMPLETED='RESERVATION_CONFIRMED'}
+    return cjson.encode({status=status or 200, code=t and codes[t.state] or 'NOT_QUEUED', ticket=t or cjson.null})
+end
+local function issueResult(t, status)
+    if t.pending then return fail(503, 'SERVICE_BUSY') end
+    if t.state == 'MISSED' then return fail(409, 'TURN_MISSED') end
+    if t.state == 'EXPIRED' then return fail(403, 'ENTRY_EXPIRED') end
+    if t.state == 'ENTERED' then return fail(409, 'ALREADY_ENTERED') end
+    if t.state == 'COMPLETED' then return fail(409, 'ALREADY_RESERVED') end
+    return state(t, status)
+end
+if a.action == 'active' then
+    local result = {}
+    for _, value in ipairs(redis.call('SMEMBERS', root .. 'active')) do
+        local p, id = string.match(value, '^([^|]+)|(.+)$')
+        local raw = redis.call('HGET', key('tickets', p), id)
+        if raw then
+            local t = cjson.decode(raw)
+            if t.entryId then table.insert(result, {memberId=t.member, popupId=t.popup, ticketId=t.id, entryId=t.entryId}) end
+        end
+    end
+    return cjson.encode({status=200, code='ACTIVE_ENTRIES', entries=result})
+end
+if a.action == 'worker' then
+    -- Retired generations were reconciled before replacement; retain their history until after popup close.
+    for _, old in ipairs(redis.call('ZRANGEBYSCORE', '{popeye-queue}:generations', '-inf', ns)) do
+        if old ~= a.generation then
+            local previous = '{popeye-queue}:' .. old .. ':'
+            for _, p in ipairs(redis.call('ZRANGE', previous .. 'popups', 0, -1)) do
+                redis.call('DEL', previous .. 'tickets:' .. p, previous .. 'current:' .. p,
+                    previous .. 'waiting:' .. p, previous .. 'meta:' .. p, previous .. 'active:' .. p)
+            end
+            redis.call('DEL', previous .. 'active', previous .. 'deadlines', previous .. 'popups')
+            redis.call('ZREM', '{popeye-queue}:generations', old)
+        end
+    end
+    -- Select a superset by floating-point score; exact second/nanosecond comparison decides expiry.
+    local due = redis.call('ZRANGEBYSCORE', root .. 'deadlines', '-inf', ns + 1)
+    for _, value in ipairs(due) do
+        local p, id = string.match(value, '^([^|]+)|(.+)$')
+        local t = load(id, p)
+        if not t then redis.call('ZREM', root .. 'deadlines', value) end
+    end
+    local budget = a.batch
+    local popups = redis.call('ZRANGE', root .. 'popups', 0, -1)
+    for _, p in ipairs(popups) do
+        local meta = redis.call('HMGET', key('meta', p), 'openSec', 'openNano', 'endSec', 'endNano')
+        if meta[1] and meta[3] then
+            local ended = reached(tonumber(meta[3]), tonumber(meta[4]))
+            if not ended and reached(tonumber(meta[1]), tonumber(meta[2])) then
+                while budget > 0 and redis.call('SCARD', root .. 'active') < a.globalCapacity
+                        and redis.call('SCARD', key('active', p)) < a.popupCapacity do
+                    local waiting = redis.call('ZRANGE', key('waiting', p), 0, 0)
+                    if #waiting == 0 then break end
+                    local t = load(waiting[1], p)
+                    redis.call('ZREM', key('waiting', p), waiting[1])
+                    if t and t.state == 'WAITING' then
+                        t.state, t.callSec, t.callNano = 'CALLED', ns, nn
+                        redis.call('SADD', root .. 'active', p .. '|' .. t.id)
+                        redis.call('SADD', key('active', p), t.id)
+                        deadline(t, ns + a.grace, nn)
+                        redis.call('HSET', key('meta', p), 'current', t.number)
+                        save(t); budget = budget - 1
+                    end
+                end
+            end
+            redis.call('HSET', key('meta', p), 'observedSec', ns, 'observedNano', nn)
+            if ended and reached(tonumber(meta[3]) + a.retention, tonumber(meta[4]))
+                    and redis.call('SCARD', key('active', p)) == 0 then
+                redis.call('DEL', key('tickets', p), key('current', p), key('waiting', p), key('meta', p), key('active', p))
+                redis.call('ZREM', root .. 'popups', p)
+            end
+        end
+    end
+    return cjson.encode({status=200, code='WORK_DONE'})
+end
+if a.action == 'snapshot' then
+    redis.call('HSET', key('meta'), 'openSec', a.openSec, 'openNano', a.openNano, 'endSec', a.endSec, 'endNano', a.endNano)
+    redis.call('ZADD', root .. 'popups', a.endSec + a.retention, popup)
+    redis.call('ZADD', '{popeye-queue}:generations', 'GT', a.endSec + a.retention, a.generation)
+    local values = redis.call('HMGET', key('meta'), 'current', 'observedSec', 'observedNano')
+    if not values[2] then
+        redis.call('HSET', key('meta'), 'observedSec', ns, 'observedNano', nn)
+        values[2], values[3] = tostring(ns), tostring(nn)
+    end
+    return cjson.encode({status=200, code='QUEUE_STATUS', number=tonumber(values[1]) or 0,
+        observedSec=tonumber(values[2]), observedNano=tonumber(values[3])})
+end
+if a.action == 'complete' then
+    local t = load(a.ticketId)
+    if t and t.member == a.member and t.entryId == a.entryId then
+        t.pending = nil; t.state = 'COMPLETED'; t.reservationId = a.reservationId
+        release(t); save(t)
+    end
+    return cjson.encode({status=200, code='COMPLETION_RECORDED'})
+end
+local t = current()
+if a.action == 'inspect' then return state(t) end
+if a.action == 'issue' then
+    if a.pointer and a.pointer ~= '' then
+        local previous = load(a.pointer)
+        if not previous or previous.member ~= a.member then return fail(409, 'QUEUE_TICKET_CHANGED') end
+        if previous.successor then
+            if not t or t.id ~= previous.successor then return fail(409, 'QUEUE_TICKET_CHANGED') end
+            return issueResult(t, 200)
+        end
+        if not t or previous.id ~= t.id then return fail(409, 'QUEUE_TICKET_CHANGED') end
+        if t.pending then return fail(503, 'SERVICE_BUSY') end
+        if t.state ~= 'MISSED' and t.state ~= 'EXPIRED' then return fail(409, 'QUEUE_TICKET_CHANGED') end
+        previous.successor = a.newTicketId; save(previous)
+    elseif t then
+        return issueResult(t, 200)
+    end
+    local number = redis.call('HINCRBY', key('meta'), 'next', 1)
+    t = {id=a.newTicketId, popup=popup, member=a.member, number=number, issueSec=ns, issueNano=nn, state='WAITING'}
+    save(t)
+    redis.call('HSET', key('current'), a.member, t.id)
+    redis.call('ZADD', key('waiting'), number, t.id)
+    redis.call('HSET', key('meta'), 'openSec', a.openSec, 'openNano', a.openNano, 'endSec', a.endSec, 'endNano', a.endNano)
+    redis.call('ZADD', root .. 'popups', a.endSec + a.retention, popup)
+    redis.call('ZADD', '{popeye-queue}:generations', 'GT', a.endSec + a.retention, a.generation)
+    return state(t, 201)
+end
+if a.action == 'enter' then
+    local submitted = load(a.ticketId)
+    if not submitted or submitted.member ~= a.member then return fail(403, 'NO_TICKET') end
+    if not t then return fail(403, 'NO_TICKET') end
+    if t.id ~= a.ticketId then return fail(409, 'QUEUE_TICKET_CHANGED') end
+    if t.state == 'MISSED' then return fail(409, 'TURN_MISSED') end
+    if t.state == 'EXPIRED' then return fail(403, 'ENTRY_EXPIRED') end
+    if t.state == 'WAITING' then return fail(403, 'NOT_YOUR_TURN') end
+    if not t.entryId then
+        t.entryId, t.token = a.newEntryId, a.newEntryToken
+        t.enterSec, t.enterNano, t.autoSec, t.state = ns, nn, ns + a.autoDelay, 'ENTERED'
+        deadline(t, t.autoSec + a.duration, nn); save(t)
+    end
+    return cjson.encode({status=200, code='ENTRY_GRANTED', ticket=t})
+end
+if a.action == 'start' or a.action == 'begin' then
+    if not t or not t.entryId or t.token ~= a.token then return fail(403, 'NOT_ENTERED') end
+    if a.action == 'begin' and t.claimKey == a.requestKey then
+        return cjson.encode({status=200, code='CLAIM_ACCEPTED', ticket=t})
+    end
+    if t.state == 'EXPIRED' then return fail(403, 'ENTRY_EXPIRED') end
+    if a.action == 'start' then
+        if not t.startSec then
+            t.startSec, t.startNano, t.expireSec = ns, nn, ns + a.duration
+            deadline(t, t.expireSec, nn); save(t)
+        end
+        return cjson.encode({status=200, code='ENTRY_STARTED', ticket=t})
+    end
+    if t.state == 'COMPLETED' then return fail(409, 'ALREADY_RESERVED') end
+    if not t.startSec then return fail(409, 'ENTRY_NOT_STARTED') end
+    if t.pending then return fail(409, 'REQUEST_IN_PROGRESS') end
+    if reached(t.expireSec, t.startNano) then return fail(403, 'ENTRY_EXPIRED') end
+    t.pending, t.claimKey, t.claimId = true, a.requestKey, a.claimId
+    save(t)
+    return cjson.encode({status=200, code='CLAIM_ACCEPTED', ticket=t})
+end
+return fail(503, 'SERVICE_BUSY')

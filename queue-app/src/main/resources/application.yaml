@@ -1,11 +1,32 @@
 spring:
   application:
     name: popeye-queue-app
+  data:
+    redis:
+      host: "${REDIS_HOST:127.0.0.1}"
+      port: "${REDIS_PORT:6379}"
+      connect-timeout: 1s
+      timeout: 1s
+
+# This existing endpoint is process liveness; dependency failures are returned by business APIs.
+management:
+  health:
+    redis:
+      enabled: false
 
 server:
   port: "${QUEUE_SERVER_PORT:8081}"
 
 popeye:
+  queue:
+    core-base-url: "${QUEUE_CORE_BASE_URL:}"
+    internal-secret: "${QUEUE_INTERNAL_SECRET:}"
+    global-capacity: "${QUEUE_GLOBAL_CAPACITY:0}"
+    popup-capacity: "${QUEUE_POPUP_CAPACITY:0}"
+    call-batch-size: "${QUEUE_CALL_BATCH_SIZE:0}"
+    worker:
+      enabled: "${QUEUE_WORKER_ENABLED:false}"
+      interval: "${QUEUE_WORKER_INTERVAL:}"
   auth:
     public-key-path: "${JWT_PUBLIC_KEY_PATH:}"
     cors:
