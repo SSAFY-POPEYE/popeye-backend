@@ -120,7 +120,7 @@ API-12 예약 확정(`POST /api/popups/{popupId}/reservations`)은 Swagger `rese
 
 API-18 화면 오류 수집(`POST /api/client-errors`)은 인증 없이 `eventId`(UUID), 사용자 기기의 관측 시각 `occurredAt`(오프셋 포함), `pagePath`, `errorType`, `message`를 받습니다. `errorType`은 `RENDER_ERROR`, `SCRIPT_ERROR`, `RESOURCE_LOAD_ERROR` 중 하나이며, `stack`과 `appVersion`은 선택입니다. 본문 한도는 16 KiB이고 `pagePath`는 200자, `message`는 1,000자, `stack`은 4,000자, `appVersion`은 100자까지 받습니다. 한도를 넘긴 본문에는 `413 PAYLOAD_TOO_LARGE`를 반환합니다.
 
-접수 응답은 `202`와 `{"code":"CLIENT_ERROR_ACCEPTED","data":{"eventId":"..."}}`입니다. Redis로 동일한 `eventId`를 24시간 동안 한 번만 기록하며, 중복에도 같은 접수 응답을 반환합니다. 애플리케이션 로그에 별도 서버 수신 시각을 남기고 화면 경로와 스택 URL에서 쿼리와 해시를 제거합니다. 프론트는 토큰·개인정보·폼 입력·네트워크 응답 원문을 보내지 않으며, 전송 실패를 화면 오류로 다시 기록하거나 자동 재시도하지 않습니다. [Notion API 명세](https://app.notion.com/p/API-42f19c9b9e0b808e8063e4ef13c00033)
+접수 응답은 `202`와 `{"code":"CLIENT_ERROR_ACCEPTED","data":{"eventId":"..."}}`입니다. Redis로 동일한 `eventId`를 24시간 동안 한 번만 기록하며, 중복에도 같은 접수 응답을 반환합니다. Redis에서 중복을 확인할 수 없으면 수신한 오류를 기록하고 같은 `202`를 반환하므로 장애 중에는 중복 로그가 남을 수 있습니다. 애플리케이션 로그에 별도 서버 수신 시각을 남기고 화면 경로와 스택 URL에서 쿼리와 해시를 제거합니다. 프론트는 토큰·개인정보·폼 입력·네트워크 응답 원문을 보내지 않으며, 전송 실패를 화면 오류로 다시 기록하거나 자동 재시도하지 않습니다. [Notion API 명세](https://app.notion.com/p/API-42f19c9b9e0b808e8063e4ef13c00033)
 
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 

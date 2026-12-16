@@ -1,5 +1,6 @@
 package com.popeye.backend.common;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -13,17 +14,22 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.anyOf;
 import static org.hamcrest.Matchers.hasKey;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -53,7 +59,7 @@ class ClientErrorApiTests {
     @Autowired
     private MockMvc mvc;
 
-    @Autowired
+    @MockitoSpyBean
     private StringRedisTemplate redis;
 
     @MockitoBean
@@ -129,6 +135,25 @@ class ClientErrorApiTests {
                 .singleElement().satisfies(event -> assertThat(event).contains("example-1.0.0"));
         assertThat(redis.getExpire("popeye:client-errors:" + eventId, TimeUnit.SECONDS))
                 .isBetween(86_390L, 86_400L);
+    }
+
+    @Test
+    void acceptsAndLogsEachReportWhenRedisIsUnavailable(CapturedOutput output) throws Exception {
+        UUID eventId = UUID.randomUUID();
+        String report = REPORT.formatted(eventId).replace("API-18 browser error", "API-18 Redis outage report");
+        var values = spy(redis.opsForValue());
+        doThrow(new RedisConnectionFailureException("Test Redis outage")).when(values)
+                .setIfAbsent("popeye:client-errors:" + eventId, "1", Duration.ofHours(24));
+        doReturn(values).when(redis).opsForValue();
+
+        submit(report).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.code").value("CLIENT_ERROR_ACCEPTED"))
+                .andExpect(jsonPath("$.data.eventId").value(eventId.toString()));
+        submit(report).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.eventId").value(eventId.toString()));
+
+        assertThat(output.getAll().lines().filter(line -> line.contains("API-18 Redis outage report")).toList())
+                .hasSize(2);
     }
 
     @Test

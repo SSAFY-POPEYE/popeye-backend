@@ -27,12 +27,12 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 | 앱 | 공개 API | JWT가 필요한 API |
 | --- | --- | --- |
-| core-app | POST /api/auth/signup, POST /api/auth/login, GET /api/popups, GET /api/popups/{id}, GET /api/server-time | GET /api/members/me/reservations, GET /api/reservations/{id}, GET·POST /api/host/popups, GET /api/host/popups/{id}, GET /api/popups/{id}/time-slots, POST /api/popups/{id}/reservations |
+| core-app | POST /api/auth/signup, POST /api/auth/login, GET /api/popups, GET /api/popups/{id}, GET /api/server-time, POST /api/client-errors | GET /api/members/me/reservations, GET /api/reservations/{id}, GET·POST /api/host/popups, GET /api/host/popups/{id}, GET /api/popups/{id}/time-slots, POST /api/popups/{id}/reservations |
 | queue-app | GET /api/popups/{id}/queue/status | GET /api/popups/{id}/me, POST /api/popups/{id}/queue/tickets, POST /api/popups/{id}/entry, POST /api/popups/{id}/entry/start |
 
 공개 API는 인증 헤더를 처리하지 않아 잘못되거나 만료된 토큰도 공개 동작에 영향을 주지 않는다. 메서드까지 구분하므로 GET /popups의 공개 규칙은 POST /popups에 적용되지 않는다. 미분류 경로는 익명 요청 401, 유효한 토큰이 있는 요청 403으로 거절한다.
 
-기존 core-app의 GET Swagger UI·OpenAPI 문서 경로와 두 앱의 GET /actuator/health 및 하위 상태 경로는 공개로 유지한다. 최신 main의 Swagger 그룹과 문서화 범위는 유지한다. API-18과 문서·Actuator의 배포 환경별 노출 정책은 이 작업에서 확장하지 않는다.
+core-app의 GET Swagger UI·OpenAPI 문서 경로와 두 앱의 GET /actuator/health 및 하위 상태 경로는 앱 인증에서 공개한다. 운영 경계에서의 문서·Actuator 노출 정책은 별도로 관리한다.
 
 이 목록은 인증 정책이며 아직 없는 업무 컨트롤러를 구현하지 않는다. 제공 테스트의 보호 API 응답은 테스트 전용 컨트롤러가 인증 전달을 관찰한 결과다.
 
@@ -40,7 +40,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 비즈니스 컨트롤러의 `@ApiController` 매핑과 두 앱의 비즈니스 보안 matcher에 같은 `/api` 접두사를 적용한다. 접두사 없는 이전 업무 URL은 미분류 경로로 처리한다. Swagger, Actuator와 서블릿 오류 경로는 앱 루트에서 처리한다.
 
-미분류 경로의 익명 401·유효 토큰 403은 확정된 HTTP 인증 테스트 계약이다. 오타 경로나 미등록 메서드에도 적용하며 프론트는 `FORBIDDEN`을 일반 접근 거절로 처리한다. 404로 바꾸는 경우 API 계약과 별도 세션의 테스트를 함께 갱신해야 한다. API-18은 제안 상태이므로 공개 경로에 추가하지 않는다. 새 API는 담당 앱의 보안 경로 목록에 반드시 등록한다.
+미분류 경로의 익명 401·유효 토큰 403은 확정된 HTTP 인증 테스트 계약이다. 오타 경로나 미등록 메서드에도 적용하며 프론트는 `FORBIDDEN`을 일반 접근 거절로 처리한다. 404로 바꾸는 경우 API 계약과 별도 세션의 테스트를 함께 갱신해야 한다. API-18의 `POST /api/client-errors`는 로그인 전후 화면 오류를 받는 공개 경로다. 새 API는 담당 앱의 보안 경로 목록에 반드시 등록한다.
 
 ## 오류
 

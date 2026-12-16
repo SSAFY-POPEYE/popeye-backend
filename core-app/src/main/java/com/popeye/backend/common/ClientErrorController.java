@@ -64,7 +64,8 @@ class ClientErrorController {
 
     @PostMapping(value = "/client-errors", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "collectClientError", summary = "API-18 화면 오류 로그 수집",
-            description = "인증 없이 화면 오류를 접수합니다. 본문은 최대 16 KiB이며 동일 이벤트는 24시간 동안 중복 기록하지 않습니다.",
+            description = "인증 없이 화면 오류를 접수합니다. 본문은 최대 16 KiB입니다. Redis가 정상일 때는 "
+                    + "동일 이벤트를 24시간 동안 한 번만 기록하고, 중복을 확인할 수 없으면 수신한 오류를 기록합니다.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                             schema = @Schema(implementation = ClientErrorReport.class),
@@ -85,7 +86,6 @@ class ClientErrorController {
     @ApiResponse(responseCode = "413", description = "요청 본문 크기 초과",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
                     schema = @Schema(implementation = ClientErrorResponse.class)))
-    @ApiResponse(responseCode = "503", description = "오류 수집 일시 중단", content = @Content)
     ResponseEntity<?> collect(HttpServletRequest request) throws IOException {
         var receivedAt = clock.instant();
         // Bound the read even if the request does not declare Content-Length.
@@ -99,12 +99,7 @@ class ClientErrorController {
 
         try {
             var report = parseReport(body);
-            Boolean firstReceipt = redis.opsForValue().setIfAbsent(
-                    EVENT_KEY_PREFIX + report.eventId(), "1", DEDUPLICATION_WINDOW);
-            if (firstReceipt == null) {
-                return unavailable();
-            }
-            if (firstReceipt) {
+            if (shouldLog(report.eventId())) {
                 var event = json.createObjectNode()
                         .put("eventId", report.eventId().toString())
                         .put("occurredAt", report.occurredAt().toInstant().toString())
@@ -126,8 +121,16 @@ class ClientErrorController {
             return invalidReport(List.of());
         } catch (InvalidField exception) {
             return invalidReport(List.of(new ClientErrorField(exception.field, exception.getMessage())));
+        }
+    }
+
+    private boolean shouldLog(UUID eventId) {
+        try {
+            Boolean firstReceipt = redis.opsForValue().setIfAbsent(
+                    EVENT_KEY_PREFIX + eventId, "1", DEDUPLICATION_WINDOW);
+            return !Boolean.FALSE.equals(firstReceipt);
         } catch (DataAccessException exception) {
-            return unavailable();
+            return true;
         }
     }
 
@@ -214,10 +217,6 @@ class ClientErrorController {
     private static ResponseEntity<ClientErrorResponse> contentTooLarge() {
         return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).cacheControl(CacheControl.noStore())
                 .body(new ClientErrorResponse("PAYLOAD_TOO_LARGE", "요청 본문은 16 KiB 이하여야 해요.", List.of()));
-    }
-
-    private static ResponseEntity<Void> unavailable() {
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore()).build();
     }
 
     private static ResponseEntity<ClientErrorResponse> invalidReport(List<ClientErrorField> errors) {
