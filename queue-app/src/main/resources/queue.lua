@@ -61,7 +61,10 @@ if a.action == 'active' then
         local raw = redis.call('HGET', key('tickets', p), id)
         if raw then
             local t = cjson.decode(raw)
-            if t.entryId then table.insert(result, {memberId=t.member, popupId=t.popup, ticketId=t.id, entryId=t.entryId}) end
+            if t.entryId then
+                table.insert(result, {memberId=t.member, popupId=t.popup, ticketId=t.id, entryId=t.entryId,
+                    claimId=t.pending and t.claimId or nil})
+            end
         end
     end
     return cjson.encode({status=200, code='ACTIVE_ENTRIES', entries=result})
@@ -139,6 +142,14 @@ if a.action == 'complete' then
     end
     return cjson.encode({status=200, code='COMPLETION_RECORDED'})
 end
+if a.action == 'failClaim' then
+    local t = load(a.ticketId)
+    if t and t.member == a.member and t.entryId == a.entryId and t.pending and t.claimId == a.claimId then
+        t.pending, t.claimKey, t.claimId, t.claimSec, t.claimNano = nil, nil, nil, nil, nil
+        refresh(t)
+    end
+    return cjson.encode({status=200, code='FAILURE_RECORDED'})
+end
 local t = current()
 if a.action == 'inspect' then return state(t) end
 if a.action == 'issue' then
@@ -181,12 +192,17 @@ if a.action == 'enter' then
     end
     return cjson.encode({status=200, code='ENTRY_GRANTED', ticket=t})
 end
-if a.action == 'start' or a.action == 'begin' then
+if a.action == 'verify' or a.action == 'start' or a.action == 'begin' then
     if not t or not t.entryId or t.token ~= a.token then return fail(403, 'NOT_ENTERED') end
     if a.action == 'begin' and t.claimKey == a.requestKey then
         return cjson.encode({status=200, code='CLAIM_ACCEPTED', ticket=t})
     end
     if t.state == 'EXPIRED' then return fail(403, 'ENTRY_EXPIRED') end
+    if a.action == 'verify' then
+        if t.state ~= 'ENTERED' then return fail(403, 'NOT_ENTERED') end
+        if t.expireSec and reached(t.expireSec, t.startNano) then return fail(403, 'ENTRY_EXPIRED') end
+        return cjson.encode({status=200, code='ENTRY_VERIFIED', ticket=t})
+    end
     if a.action == 'start' then
         if not t.startSec then
             t.startSec, t.startNano, t.expireSec = ns, nn, ns + a.duration
@@ -199,6 +215,7 @@ if a.action == 'start' or a.action == 'begin' then
     if t.pending then return fail(409, 'REQUEST_IN_PROGRESS') end
     if reached(t.expireSec, t.startNano) then return fail(403, 'ENTRY_EXPIRED') end
     t.pending, t.claimKey, t.claimId = true, a.requestKey, a.claimId
+    t.claimSec, t.claimNano = ns, nn
     save(t)
     return cjson.encode({status=200, code='CLAIM_ACCEPTED', ticket=t})
 end

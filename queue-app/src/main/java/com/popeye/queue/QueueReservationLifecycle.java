@@ -17,9 +17,13 @@ public class QueueReservationLifecycle {
         this.service = service; this.core = core; this.store = store; this.clock = clock;
     }
     public String beginReservation(long member, long popup, String entryToken, String requestKey, Instant receivedAt) {
+        return claimReservation(member, popup, entryToken, requestKey, receivedAt).claimId();
+    }
+
+    QueueService.ReservationClaim claimReservation(long member, long popup, String entryToken, String requestKey, Instant receivedAt) {
         if (requestKey == null || requestKey.isBlank() || requestKey.length() > 128) throw QueueFailure.busy();
         if (receivedAt == null || receivedAt.isAfter(clock.instant())) throw QueueFailure.busy();
-        return service.begin(member, popup, entryToken, requestKey, receivedAt).path("claimId").asString();
+        return service.begin(member, popup, entryToken, requestKey, receivedAt);
     }
     public void reservationCommitted(long member, long popup, String ticketId, String entryId, String reservationId) {
         Map<String, Object> body = Map.of("memberId", member, "popupId", popup, "ticketId", ticketId, "entryId", entryId,
@@ -28,5 +32,13 @@ public class QueueReservationLifecycle {
         var control = core.control();
         if (control.path("running").asBoolean()) store.execute(control.path("generation").asString(), "complete",
                 member, popup, clock.instant(), body);
+    }
+
+    void reservationFailed(long member, long popup, String ticketId, String entryId, String claimId) {
+        var control = core.control();
+        if (control.path("running").asBoolean()) {
+            store.execute(control.path("generation").asString(), "failClaim", member, popup, clock.instant(),
+                    Map.of("ticketId", ticketId, "entryId", entryId, "claimId", claimId));
+        }
     }
 }

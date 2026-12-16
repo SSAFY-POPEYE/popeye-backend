@@ -1,7 +1,6 @@
 package com.popeye.queue;
 
 import java.time.Instant;
-import java.util.Map;
 
 import com.popeye.auth.InternalServiceSecurity;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,18 +15,32 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/internal/queue")
 public class QueueInternalController {
+    private final QueueService service;
     private final QueueRecoveryControl recovery;
     private final QueueReservationLifecycle reservations;
-    public QueueInternalController(QueueRecoveryControl recovery, QueueReservationLifecycle reservations) {
-        this.recovery = recovery; this.reservations = reservations;
+    public QueueInternalController(QueueService service, QueueRecoveryControl recovery, QueueReservationLifecycle reservations) {
+        this.service = service;
+        this.recovery = recovery;
+        this.reservations = reservations;
     }
+    public record Verify(long memberId, long popupId, String entryToken) {}
     public record Begin(long memberId, long popupId, String entryToken, String requestKey, Instant receivedAt) {}
     public record Completion(long memberId, long popupId, String ticketId, String entryId, String reservationId) {}
-    @PostMapping("/resume") void resume() { recovery.resumeAfterReconciliation(); }
-    @PostMapping("/reservations/begin") Map<String, String> begin(@RequestBody Begin body) {
-        return Map.of("claimId", reservations.beginReservation(body.memberId(), body.popupId(), body.entryToken(),
-                body.requestKey(), body.receivedAt()));
+    public record Failed(long memberId, long popupId, String ticketId, String entryId, String claimId) {}
+
+    @PostMapping("/reservations/verify") QueueService.EntryAccess verify(@RequestBody Verify body) {
+        return service.verify(body.memberId(), body.popupId(), body.entryToken());
     }
+
+    @PostMapping("/resume") void resume() { recovery.resumeAfterReconciliation(); }
+    @PostMapping("/reservations/begin") QueueService.ReservationClaim begin(@RequestBody Begin body) {
+        return reservations.claimReservation(body.memberId(), body.popupId(), body.entryToken(), body.requestKey(), body.receivedAt());
+    }
+
+    @PostMapping("/reservations/failed") void failed(@RequestBody Failed body) {
+        reservations.reservationFailed(body.memberId(), body.popupId(), body.ticketId(), body.entryId(), body.claimId());
+    }
+
     @PostMapping("/reservations/committed") void committed(@RequestBody Completion body) {
         reservations.reservationCommitted(body.memberId(), body.popupId(), body.ticketId(), body.entryId(), body.reservationId());
     }

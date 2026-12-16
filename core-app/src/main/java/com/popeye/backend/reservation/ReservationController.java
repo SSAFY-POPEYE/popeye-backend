@@ -74,11 +74,11 @@ class ReservationController {
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
     @ApiResponse(responseCode = "404", description = "POPUP_NOT_FOUND 또는 TIME_SLOT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
-    @ApiResponse(responseCode = "409", description = "ENTRY_NOT_STARTED, SLOT_SOLD_OUT, POPUP_SOLD_OUT 또는 IDEMPOTENCY_KEY_REUSED",
+    @ApiResponse(responseCode = "409", description = "ENTRY_NOT_STARTED, REQUEST_IN_PROGRESS, SLOT_SOLD_OUT, POPUP_SOLD_OUT 또는 IDEMPOTENCY_KEY_REUSED",
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
     @ApiResponse(responseCode = "501", description = "NOT_IMPLEMENTED — 입장 검증 연동 전",
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
-    @ApiResponse(responseCode = "503", description = "SERVICE_BUSY — 일시적인 DB 잠금 충돌",
+    @ApiResponse(responseCode = "503", description = "SERVICE_BUSY — 대기열 장애 또는 일시적인 DB 잠금 충돌",
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
     ResponseEntity<?> reserve(@PathVariable String popupId, @AuthenticationPrincipal MemberPrincipal member,
                               @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
@@ -113,6 +113,11 @@ class ReservationController {
                 booking.createdAt().atZone(SEOUL).toOffsetDateTime());
         return ResponseEntity.status(outcome.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .cacheControl(CacheControl.noStore()).body(new ReservationResponse("RESERVATION_CONFIRMED", data));
+    }
+
+    @ExceptionHandler(QueueReservationClient.Failure.class)
+    ResponseEntity<PopupValidationError> queueFailure(QueueReservationClient.Failure failure) {
+        return failure.response();
     }
 
     @ExceptionHandler(Failure.class)

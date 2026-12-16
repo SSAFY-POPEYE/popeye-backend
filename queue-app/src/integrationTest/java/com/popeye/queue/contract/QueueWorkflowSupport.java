@@ -36,6 +36,8 @@ abstract class QueueWorkflowSupport extends QueueContractSupport {
         var servers = servers();
         properties.add("spring.data.redis.host", () -> "127.0.0.1");
         properties.add("spring.data.redis.port", () -> servers.redisPort);
+        // Both apps put application.yaml on this classpath; pin the queue app's production timeout.
+        properties.add("spring.data.redis.timeout", () -> "1s");
         properties.add("popeye.queue.core-base-url", () -> "http://127.0.0.1:" + servers.corePort);
         properties.add("popeye.queue.internal-secret", () -> "queue-contract-test-only");
         properties.add("popeye.queue.popup-capacity", () -> 2);
@@ -73,7 +75,8 @@ abstract class QueueWorkflowSupport extends QueueContractSupport {
                         "--popeye.auth.private-key-path=" + KEY_DIRECTORY.resolve("private.pem"),
                         "--popeye.auth.public-key-path=" + KEY_DIRECTORY.resolve("public.pem"),
                         "--popeye.auth.access-token-ttl=3600s", "--popeye.auth.max-concurrent-logins=2",
-                        "--popeye.queue.internal-secret=queue-contract-test-only");
+                        "--popeye.queue.internal-secret=queue-contract-test-only",
+                        "--popeye.queue.base-url=http://127.0.0.1:" + servers.queuePort);
         var startedCore = core;
         Runtime.getRuntime().addShutdownHook(new Thread(startedCore::close));
     }

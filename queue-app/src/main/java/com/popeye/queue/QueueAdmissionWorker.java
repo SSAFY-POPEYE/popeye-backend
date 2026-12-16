@@ -29,10 +29,19 @@ public class QueueAdmissionWorker {
         String generation = control.path("generation").asString();
         var entries = store.execute(generation, "active", 0, 0, clock.instant(), Map.of()).path("entries");
         if (entries.isArray() && !entries.isEmpty()) {
-            for (var completion : core.post("reconcile", entries)) {
-                store.execute(generation, "complete", completion.path("memberId").asLong(), completion.path("popupId").asLong(),
-                        clock.instant(), Map.of("ticketId", completion.path("ticketId").asString(),
-                                "entryId", completion.path("entryId").asString(), "reservationId", completion.path("reservationId").asString()));
+            for (var resolution : core.post("reconcile", entries)) {
+                long memberId = resolution.path("memberId").asLong();
+                long popupId = resolution.path("popupId").asLong();
+                String ticketId = resolution.path("ticketId").asString();
+                String entryId = resolution.path("entryId").asString();
+                if (resolution.path("reservationId").isString()) {
+                    store.execute(generation, "complete", memberId, popupId, clock.instant(),
+                            Map.of("ticketId", ticketId, "entryId", entryId,
+                                    "reservationId", resolution.path("reservationId").asString()));
+                } else if (resolution.path("failedClaimId").isString()) {
+                    store.execute(generation, "failClaim", memberId, popupId, clock.instant(),
+                            Map.of("ticketId", ticketId, "entryId", entryId, "claimId", resolution.path("failedClaimId").asString()));
+                }
             }
         }
         store.execute(generation, "worker", 0, 0, clock.instant(), Map.of());

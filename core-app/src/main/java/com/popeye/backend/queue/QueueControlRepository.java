@@ -82,16 +82,17 @@ public class QueueControlRepository {
         var control = control(true);
         if (!control.running() || !control.generation().equals(claim.generation())) throw busy();
         var existing = jdbc.sql("""
-                SELECT claim_id, popup_id, ticket_id, entry_id, generation FROM queue_reservation_claims
-                WHERE member_id=:member AND request_key=:key
-                """).param("member", claim.memberId()).param("key", claim.requestKey())
-                .query((row, index) -> new Claim(row.getString("generation"), claim.memberId(), row.getLong("popup_id"),
-                        row.getString("ticket_id"), row.getString("entry_id"), claim.requestKey(),
-                        row.getString("claim_id"), claim.receivedAt())).optional();
+                SELECT generation, member_id, popup_id, ticket_id, entry_id, request_key, received_at
+                FROM queue_reservation_claims WHERE claim_id=:claim
+                """).param("claim", claim.claimId())
+                .query((row, index) -> new Claim(row.getString("generation"), row.getLong("member_id"), row.getLong("popup_id"),
+                        row.getString("ticket_id"), row.getString("entry_id"), row.getString("request_key"), claim.claimId(),
+                        row.getObject("received_at", LocalDateTime.class).toInstant(ZoneOffset.UTC))).optional();
         if (existing.isPresent()) {
             var saved = existing.get();
-            if (saved.popupId() != claim.popupId() || !saved.ticketId().equals(claim.ticketId())
-                    || !saved.entryId().equals(claim.entryId()) || !saved.generation().equals(claim.generation())) throw busy();
+            if (saved.memberId() != claim.memberId() || saved.popupId() != claim.popupId()
+                    || !saved.ticketId().equals(claim.ticketId()) || !saved.entryId().equals(claim.entryId())
+                    || !saved.requestKey().equals(claim.requestKey()) || !saved.generation().equals(claim.generation())) throw busy();
             return saved.claimId();
         }
         jdbc.sql("""
@@ -101,8 +102,38 @@ public class QueueControlRepository {
                 """).param("claim", claim.claimId()).param("generation", claim.generation())
                 .param("member", claim.memberId()).param("popup", claim.popupId()).param("ticket", claim.ticketId())
                 .param("entry", claim.entryId()).param("key", claim.requestKey())
-                .param("received", LocalDateTime.ofInstant(claim.receivedAt(), ZoneOffset.UTC)).update();
+                .param("received", LocalDateTime.ofInstant(claim.receivedAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS), ZoneOffset.UTC)).update();
         return claim.claimId();
+    }
+
+    public boolean lockPendingClaim(UUID claimId, long memberId, long popupId, UUID requestKey, UUID ticketId, UUID entryId) {
+        return jdbc.sql("""
+                SELECT status FROM queue_reservation_claims
+                WHERE claim_id=:claim AND member_id=:member AND popup_id=:popup AND request_key=:key
+                    AND ticket_id=:ticket AND entry_id=:entry
+                FOR UPDATE
+                """).param("claim", claimId.toString()).param("member", memberId).param("popup", popupId)
+                .param("key", requestKey.toString()).param("ticket", ticketId.toString()).param("entry", entryId.toString())
+                .query(String.class).optional().filter("PENDING"::equals).isPresent();
+    }
+
+    public void commitClaim(UUID claimId) {
+        jdbc.sql("UPDATE queue_reservation_claims SET status='COMMITTED' WHERE claim_id=:claim AND status='PENDING'")
+                .param("claim", claimId.toString()).update();
+    }
+
+    public boolean failClaim(UUID claimId) {
+        return jdbc.sql("UPDATE queue_reservation_claims SET status='FAILED' WHERE claim_id=:claim AND status='PENDING'")
+                .param("claim", claimId.toString()).update() == 1;
+    }
+
+    public boolean failedClaim(String claimId, long memberId, long popupId, String ticketId, String entryId) {
+        return jdbc.sql("""
+                SELECT status FROM queue_reservation_claims
+                WHERE claim_id=:claim AND member_id=:member AND popup_id=:popup AND ticket_id=:ticket AND entry_id=:entry
+                """).param("claim", claimId).param("member", memberId).param("popup", popupId)
+                .param("ticket", ticketId).param("entry", entryId)
+                .query(String.class).optional().filter("FAILED"::equals).isPresent();
     }
 
     public boolean committed(long memberId, long popupId, String ticketId, String entryId, String reservationId) {
@@ -110,7 +141,7 @@ public class QueueControlRepository {
         if (saved == null || !saved.reservationId().equals(reservationId) || !saved.ticketId().equals(ticketId)) return false;
         jdbc.sql("""
                 UPDATE queue_reservation_claims SET status='COMMITTED'
-                WHERE member_id=:member AND popup_id=:popup AND ticket_id=:ticket AND entry_id=:entry
+                WHERE member_id=:member AND popup_id=:popup AND ticket_id=:ticket AND entry_id=:entry AND status='PENDING'
                 """).param("member", memberId).param("popup", popupId).param("ticket", ticketId)
                 .param("entry", entryId).update();
         return true;
