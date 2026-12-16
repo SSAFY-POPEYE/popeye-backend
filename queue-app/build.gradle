@@ -4,9 +4,35 @@ dependencies {
     implementation project(':auth-common')
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     // Test only: exercise queue authentication with the real core-app token issuer.
     testImplementation(project(':core-app')) { transitive = false }
     testImplementation 'org.springframework.security:spring-security-oauth2-jose'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+// Real two-app/Redis/MySQL scenarios have their own classpath. The standalone queue smoke
+// tests must not acquire core-app's JDBC/Flyway/Redis auto-configuration as a side effect.
+sourceSets {
+    integrationTest {
+        compileClasspath += sourceSets.main.output + sourceSets.test.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.test.output
+    }
+}
+configurations {
+    integrationTestImplementation.extendsFrom testImplementation
+    integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+dependencies {
+    integrationTestImplementation project(':core-app')
+}
+tasks.register('integrationTest', Test) {
+    description = 'Runs API-06~10 against disposable Redis/MySQL and the real core app (Docker required).'
+    group = 'verification'
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    useJUnitPlatform()
+    shouldRunAfter tasks.named('test')
+}
+tasks.named('check') { dependsOn tasks.named('integrationTest') }

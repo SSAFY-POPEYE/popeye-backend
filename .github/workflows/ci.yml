@@ -41,6 +41,10 @@ jobs:
         if: always()
         run: python3 scripts/ci/summarize_junit.py
 
+      - name: 대기열 연동 테스트 이름과 결과 요약
+        if: always()
+        run: python3 scripts/ci/summarize_junit.py integrationTest
+
   popup-seed-smoke:
     name: Flyway 시드 및 팝업 API 검증
     runs-on: ubuntu-latest

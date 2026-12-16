@@ -1,0 +1,108 @@
+# API-06~10 대기열과 예매 입장
+
+기준은 [Notion API 명세서](https://app.notion.com/p/API-42f19c9b9e0b808e8063e4ef13c00033), [아키텍처](https://app.notion.com/p/43219c9b9e0b801caad1d116da1cba58), 이슈 [#76](https://github.com/SSAFY-POPEYE/popeye-backend/issues/76)의 채택 정책이다. 외부 API는 queue-app이 제공하며 공통 접두사는 `/api`다.
+
+## 외부 API
+
+| API | 경로 | 성공 | 인증 |
+| --- | --- | --- | --- |
+| 06 | GET /api/popups/{popupId}/me | 200, 개인 상태 code와 data | Bearer JWT |
+| 07 | POST /api/popups/{popupId}/queue/tickets | 새 표 201, 기존 표 200, QUEUE_WAITING / QUEUE_READY | Bearer JWT |
+| 08 | GET /api/popups/{popupId}/queue/status | 200 QUEUE_STATUS, 공개 스냅샷 | 없음. JWT·쿠키로 결과가 달라지지 않음 |
+| 09 | POST /api/popups/{popupId}/entry | 200 ENTRY_GRANTED 또는 RESERVATION_CONFIRMED | Bearer JWT |
+| 10 | POST /api/popups/{popupId}/entry/start | 200 ENTRY_STARTED | Bearer JWT + X-Entry-Token |
+
+API-07 본문은 최초 발급 시 `{}`, 명시적 재줄서기 시 `{"requeueFromTicketId":"이전 표 UUID"}`다. API-09는 `{"ticketId":"표 UUID"}`를 보낸다. API-10은 빈 본문이다. 회원 ID·클라이언트 시각은 외부 요청에서 받지 않는다.
+
+popupId는 ASCII 십진 양의 64비트 정수다. 필드 타입·값·경로 오류는 400 VALIDATION_FAILED와 fieldErrors를 반환한다. 경로와 본문이 함께 잘못되면 두 필드의 오류를 함께 반환한다. 보호 경로의 JWT 인증은 입력 검증과 업무 처리보다 먼저 수행한다. 미인증·만료·변조·중복 Authorization은 기존 401 UNAUTHORIZED 계약을 적용한다.
+
+API-06·07의 data는 `popupId`, `ticket`, `entry`, `reservationId`, `serverTime` 다섯 키를 항상 유지한다. ticket은 `ticketId`, `number`, `issuedAt`, `calledAt`, `entryDeadlineAt` 다섯 키 또는 null이다. entry는 아래 API-09의 data 또는 null이다. code는 NOT_QUEUED / QUEUE_WAITING / QUEUE_READY / TURN_MISSED / ENTRY_GRANTED / ENTRY_EXPIRED / RESERVATION_CONFIRMED다.
+
+API-09의 entry data는 다음 열 개 키를 사용한다. API-06~10의 모든 응답 시각은 원본 시각의 소수 초를 버리고 서울 오프셋을 포함한 초 단위 ISO 8601 문자열로 반환한다. 대상은 serverTime, issuedAt, calledAt, entryDeadlineAt, observedAt, enteredAt, autoStartsAt, startedAt, expiresAt이다. 내부 저장과 기한 판정은 나노초 정밀도를 유지한다. remainingSeconds는 원본 종료 시각과 현재 시각의 차이를 올림하므로, 표시된 시각끼리 계산하지 않고 해당 값을 사용한다.
+
+```json
+{
+  "code": "ENTRY_GRANTED",
+  "data": {
+    "popupId": "501",
+    "entryId": "a16a5f2d-bc1a-4abb-922c-e01e0a181e52",
+    "ticketId": "2756cccb-2b51-4a52-ac53-f9b69dc43aca",
+    "entryToken": "로그인한 본인에게만 전달하는 불투명 토큰",
+    "enteredAt": "2030-06-01T09:00:00+09:00",
+    "autoStartsAt": "2030-06-01T09:01:00+09:00",
+    "startedAt": null,
+    "expiresAt": null,
+    "remainingSeconds": null,
+    "serverTime": "2030-06-01T09:00:00+09:00"
+  }
+}
+```
+
+API-10 data는 `entryId`, `startedAt`, `expiresAt`, `remainingSeconds`, `serverTime` 다섯 키다. API-09에 늦게 도착한 요청보다 MySQL 확정 예약이 우선하면 `RESERVATION_CONFIRMED`, `data={reservationId}`를 반환한다. API-06도 확정 예약을 우선하며 API-07은 409 ALREADY_RESERVED다.
+
+API-08 data는 `popupId`, `currentEntryNumber`, `observedAt` 세 키다. 아직 호출 전이면 번호는 0이다. 번호는 호출한 가장 큰 대기번호이며 실제 대기 인원 수가 아니다. observedAt은 원본 스냅샷 생성 시각의 소수 초를 버린 값으로, 읽기 요청마다 갱신하지 않는다. 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴링 간격은 2초이며 실제 Nginx TTL·라우팅은 배포 담당 작업이다.
+
+개인 성공·오류에는 `Cache-Control: no-store`를 적용하고 세션·쿠키를 생성하지 않는다. 오류는 `{code,message,fieldErrors}`이며 400 외에는 빈 fieldErrors를 반환한다. 공개 현황 오류도 캐시하지 않는다.
+
+아래 오류 message는 Notion 공통 에러 코드 표의 화면 문구를 따른다. 화면 분기는 code로 처리한다.
+
+| code | message |
+| --- | --- |
+| QUEUE_NOT_OPEN | 아직 열리지 않았어요 |
+| TURN_MISSED | 이미 지나간 번호예요 |
+| ENTRY_EXPIRED | 예약 시간이 끝났어요. 예약하려면 다시 줄을 서 주세요 |
+| ALREADY_RESERVED | 이미 예약한 팝업이에요 |
+
+## 순서·기한·한도
+
+- Redis Lua로 회원·팝업·회차당 한 표, 번호 확정 순서, 호출·입장·재줄서기·슬롯 반환을 원자 처리한다. 대기자는 팝업별 Sorted Set으로 관리한다. 모든 관련 키는 같은 Redis hash tag를 사용한다.
+- 호출 후 180초가 첫 입장 기한이다. 기한 정각부터 TURN_MISSED다. 이미 입장한 사람에게 호출 기한을 재적용하지 않는다.
+- 최초 유효한 렌더링 알림과 입장 후 60초 중 이른 시각부터 예약 시간 300초를 계산한다. 알림·작업자가 늦어도 원래 자동 시작 시각을 사용한다. 조회로 새 기한을 만들지 않는다.
+- 종료 정각부터 ENTRY_EXPIRED다. 남은 초는 `max(0, ceil(expiresAt-serverTime))`다. 시작 전 startedAt / expiresAt / remainingSeconds는 null이다.
+- 재요청·다중 탭·새로고침으로 번호·토큰·기한을 갱신하지 않는다. 명시적 재줄서기는 만료된 이전 표에서 후속 표 하나만 발급하며, 같은 이전 ID를 재전송해 세 번째 표를 만들지 않는다.
+- 예약 처리 중인 입장 회원의 API-07 일반 재요청·명시적 재줄서기는 기한 전·정각·이후에도 409 ALREADY_ENTERED다. 기존 표·입장·claim과 슬롯 보호를 유지하며 프론트는 API-06으로 기존 입장 권한·예약 결과를 확인한다. 대기열 장애를 뜻하는 503이나 자동 재시도를 안내하지 않는다.
+- 재줄서기 연결과 만료 상태는 팝업 종료 후 24시간까지 보존하며 이후 작업자가 정리한다. 퇴역 회차도 보관 기한 이후 정리한다.
+- G는 모든 팝업의 예매 입장 자격 합계, C는 팝업별 한도다. 호출 후 미입장과 입장 후 미완료 모두 점유한다. B는 작업 한 번의 신규 호출 상한이고 T는 작업 간격이다. 호출·입장·완료·만료 경합에서도 슬롯을 한 번만 반환한다.
+- 매진이어도 줄서기·호출·입장을 허용한다. 로그인·회원가입·공개 조회·확정 예약 조회·관리 기능에는 예매 입장 토큰을 요구하지 않는다.
+
+## core 연동과 장애 복구
+
+queue-app은 MySQL에 직접 접속하지 않는다. core-app의 서비스 전용 API로 팝업 공개·운영 정보, 확정 예약, 회차 제어와 처리 중 예약 기록을 조회한다. 상태·순서는 Redis가 기준이며 확정 예약은 MySQL이 기준이다.
+
+V10 마이그레이션의 `queue_control`은 회차와 중단 상태, `queue_reservation_claims`는 최초 접수와 처리 중 상태를 Redis 외부에 보관한다. 처음 설치한 회차는 중단 상태다. Redis 연결 실패·회차 마커 유실·core 확인 불가를 빈 대기열이나 NOT_QUEUED로 대체하지 않고 503 SERVICE_BUSY로 처리한다. 503에는 Retry-After: 1을 반환한다.
+
+입장 토큰은 32바이트 난수의 URL-safe 문자열이며 Redis의 회원·팝업·표·입장·회차에 묶인다. 이전 회차 토큰과 지연 완료 요청은 새 회차 슬롯을 변경하지 않는다. 번호표·입장 ID는 UUID다.
+
+내부 경로는 `/internal/queue/**`이며 일반 `/api` 및 JWT 접근과 분리한다. core·queue 양쪽 모두 같은 `X-Internal-Secret`을 요구하고 설정이 없으면 거절한다. 비밀값 비교는 일정 시간 비교를 사용한다. 브라우저·공개 프록시에서 내부 경로를 노출하지 말고, 신뢰 네트워크와 TLS로 보호한다. 토큰·비밀값을 URL·로그에 기록하지 않는다.
+
+| queue-app 내부 경로 | 용도 |
+| --- | --- |
+| POST /internal/queue/resume | 운영자가 대조 후 새 회차를 명시적으로 재개 |
+| POST /internal/queue/reservations/begin | memberId/popupId/entryToken/requestKey/receivedAt을 검증하고 같은 불투명 claimId 반환 |
+| POST /internal/queue/reservations/committed | memberId/popupId/ticketId/entryId/reservationId의 실제 MySQL 커밋 확인·멱등 완료 |
+
+테스트와 앱 내부에서는 queueAdmissionWorker.runOnce(), queueRecoveryControl.resumeAfterReconciliation(), queueReservationLifecycle.beginReservation(...), reservationCommitted(...)를 같은 실제 구현의 진입점으로 사용한다. 자동 작업을 끈 테스트도 실제 Redis Lua와 core HTTP/MySQL을 사용한다.
+
+처리 중 요청은 기한이 지나도 결과 확인 전까지 보호한다. 작업자는 활성 입장의 MySQL 확정 결과를 대조하여 완료 통지 누락을 보완한다. 복구는 미확정 처리 중 기록이 있으면 거절한다. 운영자는 이미 접수된 요청의 최종 결과를 확인해야 하며, 단순 타임아웃으로 FAILED 처리하면 안 된다. 결과가 실패로 확정된 기록만 별도 운영 절차로 정리한 뒤 재개한다.
+
+core·MySQL과 Redis가 정상이고 처리 중 요청의 최종 결과가 확인된 뒤 운영자가 resume을 한 번 실행한다. Redis 데이터가 남아 있는 일시 연결 장애도 수동 재개할 때는 항상 새 회차를 생성한다. 이전 대기 순서와 토큰을 복원하지 않으며 새 회차와 Redis 마커가 준비된 후에만 재개한다. 연결 복구·앱 재시작으로 자동 재개하지 않는다. 과거 표의 입장은 NO_TICKET, 과거 토큰은 NOT_ENTERED, 오래된 재줄서기 기준은 QUEUE_TICKET_CHANGED다. 확정 예약은 보존된다.
+
+## 배포 설정과 검증 범위
+
+| 환경변수 | 적용 앱 / 의미 |
+| --- | --- |
+| QUEUE_INTERNAL_SECRET | core·queue / 동일한 서비스 인증 비밀값. 기본은 비어 있어 내부 접근 거절 |
+| QUEUE_CORE_BASE_URL | queue / core 내부 주소 |
+| QUEUE_GLOBAL_CAPACITY | queue / G. 운영 수치 미정 |
+| QUEUE_POPUP_CAPACITY | queue / C. 운영 수치 미정 |
+| QUEUE_CALL_BATCH_SIZE | queue / B. 운영 수치 미정 |
+| QUEUE_WORKER_ENABLED | queue / 기본 false. 활성화하려면 한도·간격·내부 연결을 명시해야 함 |
+| QUEUE_WORKER_INTERVAL | queue / T. 운영 수치 미정, 예: 검증 시 1s |
+| REDIS_HOST / REDIS_PORT | core·queue / Redis 주소 |
+| JWT_PUBLIC_KEY_PATH | queue / core가 발급한 JWT 검증 키 |
+
+미설정 한도의 0은 운영 권장값이 아니라 발급·호출을 활성화하지 않는 안전한 초기 상태다. 정책 시간은 call-grace=180s, auto-start-delay=60s, booking-duration=300s, history-retention-after-close=24h이며 Spring `popeye.queue.*` 설정으로 공급한다. worker·한도 값과 인증 정책을 변경하면 명세·클라이언트·검증 기준도 함께 확인한다. `/actuator/health`는 기존 프로세스 생존 확인 용도이며 업무 의존성 준비 완료를 의미하지 않는다.
+
+적용 순서는 V10 스키마 적용 → core 내부 인증 설정과 배포 → queue 설정·배포 → 처리 중 결과 확인과 수동 재개다. 원복 시 먼저 신규 호출을 중단하고 처리 중 결과를 확인한 뒤 앱을 되돌린다. 확정 예약을 삭제하지 않으며 V10 테이블은 진행 중 기록을 확인하기 전 삭제하지 않는다.
+
+이번 범위는 API-06~10과 실제 lifecycle·복구 진입점이다. **현재 API-11·12의 HTTP 처리기가 새 lifecycle을 호출하도록 연결하는 작업은 후속 범위**다. API-12의 최초 접수 시각 전달, DB 실패·성공 이후 완료 통지, 실제 트랜잭션과 선점의 결합은 별도 연계 검증이 필요하다. 운영자 권한 분리·실제 Nginx 캐시·폭주 트래픽·성능 목표 달성도 제공 테스트만으로 입증하지 않는다.

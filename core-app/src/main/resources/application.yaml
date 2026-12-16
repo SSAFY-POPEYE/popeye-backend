@@ -19,6 +19,8 @@ springdoc:
     disable-swagger-default-url: true
 
 popeye:
+  queue:
+    internal-secret: "${QUEUE_INTERNAL_SECRET:}"
   auth:
     cors:
       allowed-origins: "${AUTH_CORS_ALLOWED_ORIGINS:}"
