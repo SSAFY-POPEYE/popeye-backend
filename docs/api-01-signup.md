@@ -49,6 +49,8 @@
 | 400 | `VALIDATION_FAILED` | 입력 오류를 모두 `fieldErrors`에 반환. 계정 생성 없음 |
 | 400 | `VALIDATION_FAILED` | 필드의 JSON 타입 오류는 식별 가능한 필드명을 `fieldErrors`에 반환. JSON 파싱 실패·본문 누락·객체가 아닌 본문처럼 필드를 식별할 수 없으면 빈 배열 |
 | 409 | `EMAIL_DUPLICATED` | 이미 가입된 이메일. `fieldErrors`는 빈 배열 |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | 지원하지 않는 요청 Content-Type. 계정 생성 없음 |
+| 500 | `INTERNAL_ERROR` | 예상하지 못한 서버 오류. 사용자 안내 메시지와 빈 `fieldErrors` |
 
 ```json
 {
