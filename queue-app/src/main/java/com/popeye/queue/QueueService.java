@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -71,7 +72,7 @@ public class QueueService {
         var result = execute(context, "snapshot", 0, popup, now, Map.of("openSec", opens.getEpochSecond(),
                 "openNano", opens.getNano(), "endSec", ends.getEpochSecond(), "endNano", ends.getNano()));
         return new Reply("QUEUE_STATUS", new Snapshot(Long.toString(popup), result.path("number").asLong(),
-                TIME.format(Instant.ofEpochSecond(result.path("observedSec").asLong(), result.path("observedNano").asInt()))));
+                formatTime(Instant.ofEpochSecond(result.path("observedSec").asLong(), result.path("observedNano").asInt()))));
     }
 
     public Reply enter(long member, long popup, String ticketId) {
@@ -127,15 +128,15 @@ public class QueueService {
         return value.isString() ? value.asString() : null;
     }
     private Reply confirmedState(long popup, String reservation, Instant now) {
-        return new Reply("RESERVATION_CONFIRMED", new State(Long.toString(popup), null, null, reservation, TIME.format(now)));
+        return new Reply("RESERVATION_CONFIRMED", new State(Long.toString(popup), null, null, reservation, formatTime(now)));
     }
     private Reply state(JsonNode result, long popup, Instant now) {
         var t = result.path("ticket");
         Ticket ticket = t.isObject() ? new Ticket(t.path("id").asString(), t.path("number").asLong(),
                 stamp(t, "issueSec", "issueNano"), stamp(t, "callSec", "callNano"),
-                t.has("callSec") ? TIME.format(instant(t, "callSec", "callNano").plus(settings.callGrace())) : null) : null;
+                t.has("callSec") ? formatTime(instant(t, "callSec", "callNano").plus(settings.callGrace())) : null) : null;
         Entry entry = t.has("entryId") ? entry(t, popup, now) : null;
-        return new Reply(result.path("code").asString(), new State(Long.toString(popup), ticket, entry, null, TIME.format(now)));
+        return new Reply(result.path("code").asString(), new State(Long.toString(popup), ticket, entry, null, formatTime(now)));
     }
     private Entry entry(JsonNode ticket, long popup, Instant now) {
         Instant expires = ticket.has("expireSec") ? instant(ticket, "expireSec", "startNano") : null;
@@ -147,10 +148,13 @@ public class QueueService {
         return new Entry(Long.toString(popup), ticket.path("entryId").asString(), ticket.path("id").asString(),
                 ticket.path("token").asString(), stamp(ticket, "enterSec", "enterNano"),
                 stamp(ticket, "autoSec", "enterNano"), stamp(ticket, "startSec", "startNano"),
-                stamp(ticket, "expireSec", "startNano"), remaining, TIME.format(now));
+                stamp(ticket, "expireSec", "startNano"), remaining, formatTime(now));
     }
     private static String stamp(JsonNode node, String seconds, String nanos) {
-        return node.has(seconds) ? TIME.format(instant(node, seconds, nanos)) : null;
+        return node.has(seconds) ? formatTime(instant(node, seconds, nanos)) : null;
+    }
+    private static String formatTime(Instant value) {
+        return TIME.format(value.truncatedTo(ChronoUnit.SECONDS));
     }
     private static Instant instant(JsonNode node, String seconds, String nanos) {
         return Instant.ofEpochSecond(node.path(seconds).asLong(), node.path(nanos).asInt());

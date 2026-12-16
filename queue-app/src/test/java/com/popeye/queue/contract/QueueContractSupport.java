@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -80,6 +81,7 @@ abstract class QueueContractSupport {
         var json = JSON.readTree(response.getResponse().getContentAsString());
         assertEquals(2, json.size());
         assertTrue(json.path("data").isObject());
+        responseTimes(json.path("data"));
         if (!code.equals("QUEUE_STATUS")) noStore(response);
         return json.path("data");
     }
@@ -105,7 +107,7 @@ abstract class QueueContractSupport {
         assertEquals(5, data.size());
         assertEquals(Long.toString(popup), data.path("popupId").asString());
         for (String field : List.of("ticket", "entry", "reservationId", "serverTime")) assertTrue(data.has(field));
-        assertEquals(CLOCK.instant(), instant(data, "serverTime"));
+        assertEquals(CLOCK.instant().truncatedTo(ChronoUnit.SECONDS), instant(data, "serverTime"));
         if (!data.path("ticket").isNull()) {
             var ticket = data.path("ticket");
             assertEquals(5, ticket.size());
@@ -119,7 +121,21 @@ abstract class QueueContractSupport {
     }
     static Instant instant(JsonNode node, String field) {
         assertTrue(node.path(field).isString(), field + " must be a timestamp");
+        assertTrue(node.path(field).asString().matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]\\d{2}:\\d{2})"),
+                field + " must have an offset and no fractional seconds: " + node.path(field).asString());
         return java.time.OffsetDateTime.parse(node.path(field).asString()).toInstant();
+    }
+    private static void responseTimes(JsonNode node) {
+        if (node.isObject()) {
+            for (String field : List.of("serverTime", "issuedAt", "calledAt", "entryDeadlineAt", "observedAt",
+                    "enteredAt", "autoStartsAt", "startedAt", "expiresAt")) {
+                if (node.has(field) && !node.path(field).isNull()) {
+                    Instant value = instant(node, field);
+                    if (field.equals("serverTime")) assertEquals(CLOCK.instant().truncatedTo(ChronoUnit.SECONDS), value);
+                }
+            }
+        }
+        if (node.isObject() || node.isArray()) for (JsonNode child : node) responseTimes(child);
     }
     static void entryShape(JsonNode entry, long popup, String ticket) {
         assertEquals(10, entry.size());

@@ -22,6 +22,7 @@ API-08 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴
 
 ### 시간과 재줄서기
 
+- API-06~10의 모든 응답 시각은 소수 초를 버린 초 단위 문자열이다. 내부 기한은 나노초 단위이며 remainingSeconds는 원본 시각 차이를 올림한다. 응답 문자열의 차이로 남은 시간을 재계산하지 않는다.
 - 호출 기한: calledAt + 180초. now >= 기한이면 첫 입장은 409 TURN_MISSED.
 - 자동 시작: enteredAt + 60초. startedAt은 첫 유효한 시작 알림 수신 시각과 자동 시작 시각 중 빠른 값이다.
 - 예약 종료: startedAt + 300초. now >= 종료이면 미완료 권한은 403 ENTRY_EXPIRED.
@@ -46,7 +47,7 @@ API-08 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴
 - API-12 접수 시각을 유지하고, 기한 안에 접수된 처리 중 요청은 중복 키와 결합해 보호한다. API-11의 단순 조회는 처리 중 선점이 아니다.
 - MySQL 커밋 후 완료 통지를 멱등하게 처리한다. 만료·중복 완료·지연 통지가 슬롯을 두 번 반환하지 않는다. 이전 회차의 통지가 새 회차 슬롯을 반환하지 않는다.
 - Redis 연결 장애는 의존 API에 503 SERVICE_BUSY로 처리한다. 빈 대기열·0번·NOT_QUEUED 성공으로 대체하지 않는다. 비의존 일반 API는 계속 접근할 수 있어야 한다.
-- 운영은 비영속 Redis 정책이다. 유실 시 이전 회차의 표·토큰을 무효화하고, MySQL의 확정·처리 중 예약을 대조한 뒤 수동 재개한다. 연결 복구만으로 재개하지 않는다. 회차·중단 상태는 Redis 외부에서 보존해야 한다.
+- 운영은 비영속 Redis 정책이다. 데이터가 남은 일시 장애와 실제 유실 모두 연결 복구만으로 재개하지 않는다. MySQL의 확정·처리 중 예약을 대조한 뒤 수동 재개하며, 항상 새 회차를 생성하고 이전 회차의 표·토큰을 무효화한다. 회차·중단 상태는 Redis 외부에서 보존해야 한다.
 - 기존 대기 순서는 복구하지 않는다. 재개 후 과거 표는 NO_TICKET, 과거 입장 토큰은 NOT_ENTERED, 오래된 재줄서기 기준은 QUEUE_TICKET_CHANGED다. 확정 예약은 보존한다.
 - 로컬 compose의 AOF/볼륨은 변경하지 않았다. 유실 시험은 별도 Redis를 `--save "" --appendonly no`로 시작해 실제 재시작 후 DBSIZE=0을 확인한다.
 
@@ -60,7 +61,8 @@ API-08 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴
 | src/integrationTest / QueueWorkflowIntegrationTests | 번호 발급·상태·동시성·기한 경계·재줄서기·개인 정보·스냅샷·core 장애·확정 예약 우선 35건 |
 | src/integrationTest / QueueAdmissionIntegrationTests | 전체 예매 한도·단일 슬롯 반환·일반 서비스 접근·처리 중 보호·지연 시작 및 API-07 일반/재줄서기의 기한 경계·반복 요청 409·정보 불변 8건 |
 | src/integrationTest / QueuePerPopupLimitIntegrationTests | G와 별도로 팝업별 C가 적용됨 1건 |
-| src/integrationTest / QueueRecoveryIntegrationTests | 실제 중단·유실·수동 재개·기존 예약 보존·이전 회차 통지 4건 |
+| src/integrationTest / QueueRecoveryIntegrationTests | 실제 중단·유실·수동 재개·기존 예약 보존·이전 회차 통지와 데이터 유지 장애 후 새 회차 재개 8건 |
+| src/integrationTest / QueueTimestampIntegrationTests | 응답 시각 절삭·재시도 불변·호출/자동 시작/종료의 나노초 경계·남은 초 올림 10건 |
 | src/integrationTest / QueueMultiInstanceIntegrationTests | 독립 앱 두 개의 공유 Redis 발급·호출 경쟁 1건 |
 
 integrationTest 전용 클래스패스에 core-app의 전이 의존성을 추가했다. 일반 test의 core-app 의존성은 기존처럼 transitive=false이며, JDBC/Flyway 의존성 때문에 기존 queue 독립 실행 테스트가 영향을 받지 않게 분리했다. `check`/`build`에는 integrationTest를 연결해 CI에서 누락되지 않도록 했다. 테스트 비활성화·실패 무시·가짜 Redis로 원자성 대체는 하지 않았다.

@@ -93,6 +93,9 @@ final class QueueTestInfrastructure implements AutoCloseable {
     }
     void stopRedis() throws Exception { docker("stop", redis); }
     void startRedis() throws Exception { docker("start", redis); awaitReady(); }
+    // Freeze the live process instead of restarting nonpersistent Redis, so memory really survives the outage.
+    void pauseRedis() throws Exception { docker("pause", redis); }
+    void unpauseRedis() throws Exception { docker("unpause", redis); awaitReady(); }
     private void awaitReady() throws Exception {
         long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
         Exception last = null;

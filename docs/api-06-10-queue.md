@@ -18,7 +18,7 @@ popupId는 ASCII 십진 양의 64비트 정수다. 필드 타입·값·경로 �
 
 API-06·07의 data는 `popupId`, `ticket`, `entry`, `reservationId`, `serverTime` 다섯 키를 항상 유지한다. ticket은 `ticketId`, `number`, `issuedAt`, `calledAt`, `entryDeadlineAt` 다섯 키 또는 null이다. entry는 아래 API-09의 data 또는 null이다. code는 NOT_QUEUED / QUEUE_WAITING / QUEUE_READY / TURN_MISSED / ENTRY_GRANTED / ENTRY_EXPIRED / RESERVATION_CONFIRMED다.
 
-API-09의 entry data는 다음 열 개 키를 사용한다. 시간은 서울 오프셋을 포함한 ISO 8601이며 나노초 경계도 보존한다.
+API-09의 entry data는 다음 열 개 키를 사용한다. API-06~10의 모든 응답 시각은 원본 시각의 소수 초를 버리고 서울 오프셋을 포함한 초 단위 ISO 8601 문자열로 반환한다. 대상은 serverTime, issuedAt, calledAt, entryDeadlineAt, observedAt, enteredAt, autoStartsAt, startedAt, expiresAt이다. 내부 저장과 기한 판정은 나노초 정밀도를 유지한다. remainingSeconds는 원본 종료 시각과 현재 시각의 차이를 올림하므로, 표시된 시각끼리 계산하지 않고 해당 값을 사용한다.
 
 ```json
 {
@@ -40,7 +40,7 @@ API-09의 entry data는 다음 열 개 키를 사용한다. 시간은 서울 오
 
 API-10 data는 `entryId`, `startedAt`, `expiresAt`, `remainingSeconds`, `serverTime` 다섯 키다. API-09에 늦게 도착한 요청보다 MySQL 확정 예약이 우선하면 `RESERVATION_CONFIRMED`, `data={reservationId}`를 반환한다. API-06도 확정 예약을 우선하며 API-07은 409 ALREADY_RESERVED다.
 
-API-08 data는 `popupId`, `currentEntryNumber`, `observedAt` 세 키다. 아직 호출 전이면 번호는 0이다. 번호는 호출한 가장 큰 대기번호이며 실제 대기 인원 수가 아니다. observedAt은 원본 스냅샷 생성 시각으로, 읽기 요청마다 갱신하지 않는다. 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴링 간격은 2초이며 실제 Nginx TTL·라우팅은 배포 담당 작업이다.
+API-08 data는 `popupId`, `currentEntryNumber`, `observedAt` 세 키다. 아직 호출 전이면 번호는 0이다. 번호는 호출한 가장 큰 대기번호이며 실제 대기 인원 수가 아니다. observedAt은 원본 스냅샷 생성 시각의 소수 초를 버린 값으로, 읽기 요청마다 갱신하지 않는다. 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴링 간격은 2초이며 실제 Nginx TTL·라우팅은 배포 담당 작업이다.
 
 개인 성공·오류에는 `Cache-Control: no-store`를 적용하고 세션·쿠키를 생성하지 않는다. 오류는 `{code,message,fieldErrors}`이며 400 외에는 빈 fieldErrors를 반환한다. 공개 현황 오류도 캐시하지 않는다.
 
@@ -85,7 +85,7 @@ V10 마이그레이션의 `queue_control`은 회차와 중단 상태, `queue_res
 
 처리 중 요청은 기한이 지나도 결과 확인 전까지 보호한다. 작업자는 활성 입장의 MySQL 확정 결과를 대조하여 완료 통지 누락을 보완한다. 복구는 미확정 처리 중 기록이 있으면 거절한다. 운영자는 이미 접수된 요청의 최종 결과를 확인해야 하며, 단순 타임아웃으로 FAILED 처리하면 안 된다. 결과가 실패로 확정된 기록만 별도 운영 절차로 정리한 뒤 재개한다.
 
-Redis 상태 유실 시 기존 순서와 토큰을 복원하지 않는다. core·MySQL과 Redis가 정상이고 처리 중 요청의 최종 결과가 확인된 뒤 운영자가 resume을 한 번 실행한다. 새 회차와 Redis 마커가 준비된 후에만 재개한다. 연결 복구·앱 재시작으로 자동 재개하지 않는다. 과거 표의 입장은 NO_TICKET, 과거 토큰은 NOT_ENTERED, 오래된 재줄서기 기준은 QUEUE_TICKET_CHANGED다. 확정 예약은 보존된다.
+core·MySQL과 Redis가 정상이고 처리 중 요청의 최종 결과가 확인된 뒤 운영자가 resume을 한 번 실행한다. Redis 데이터가 남아 있는 일시 연결 장애도 수동 재개할 때는 항상 새 회차를 생성한다. 이전 대기 순서와 토큰을 복원하지 않으며 새 회차와 Redis 마커가 준비된 후에만 재개한다. 연결 복구·앱 재시작으로 자동 재개하지 않는다. 과거 표의 입장은 NO_TICKET, 과거 토큰은 NOT_ENTERED, 오래된 재줄서기 기준은 QUEUE_TICKET_CHANGED다. 확정 예약은 보존된다.
 
 ## 배포 설정과 검증 범위
 
