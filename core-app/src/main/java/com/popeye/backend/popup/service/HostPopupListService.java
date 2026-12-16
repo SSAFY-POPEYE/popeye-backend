@@ -9,7 +9,6 @@ import java.util.List;
 import com.popeye.backend.popup.dto.HostPopupListResponse;
 import com.popeye.backend.popup.dto.HostPopupListResponse.Data;
 import com.popeye.backend.popup.dto.HostPopupListResponse.Item;
-import com.popeye.backend.popup.dto.HostPopupListResponse.Status;
 import com.popeye.backend.popup.repository.PopupRepository;
 import com.popeye.backend.popup.repository.PopupRepository.OwnedPopupRow;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -49,8 +48,7 @@ public class HostPopupListService {
         return new Item(Long.toString(row.popupId()), row.name(), row.location(), row.startDate(),
                 row.endsAt().minus(1, ChronoUnit.MICROS).atZone(SEOUL).toLocalDate(),
                 row.opensAt().atZone(SEOUL).toOffsetDateTime(),
-                !now.isBefore(row.endsAt()) ? Status.ENDED
-                        : Status.valueOf(BookingStatusPolicy.of(row.opensAt(), row.hasAvailableSlot(), now).name()),
+                HostPopupStatusPolicy.of(row.endsAt(), row.opensAt(), row.hasAvailableSlot(), now),
                 row.createdAt().truncatedTo(ChronoUnit.SECONDS).atZone(SEOUL).toOffsetDateTime());
     }
 }
