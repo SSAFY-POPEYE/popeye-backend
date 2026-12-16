@@ -20,6 +20,7 @@ springdoc:
 
 popeye:
   queue:
+    base-url: "${QUEUE_BASE_URL:false}"
     internal-secret: "${QUEUE_INTERNAL_SECRET:}"
   auth:
     cors:

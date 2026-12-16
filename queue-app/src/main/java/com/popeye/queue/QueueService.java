@@ -96,7 +96,19 @@ public class QueueService {
                 entry.remainingSeconds(), entry.serverTime()));
     }
 
-    JsonNode begin(long member, long popup, String token, String requestKey, Instant receivedAt) {
+    record EntryAccess(String ticketId, Instant expiresAt) {}
+    record ReservationClaim(String claimId, String ticketId, String entryId, Instant receivedAt) {}
+
+    EntryAccess verify(long member, long popup, String token) {
+        Instant observedAt = clock.instant();
+        var context = context(member, popup, observedAt);
+        var ticket = execute(context, "verify", member, popup, observedAt,
+                Map.of("token", token == null ? "" : token)).path("ticket");
+        var expires = ticket.has("expireSec") ? instant(ticket, "expireSec", "startNano") : null;
+        return new EntryAccess(ticket.path("id").asString(), expires);
+    }
+
+    ReservationClaim begin(long member, long popup, String token, String requestKey, Instant receivedAt) {
         var context = context(member, popup, receivedAt);
         var result = execute(context, "begin", member, popup, receivedAt,
                 Map.of("token", token == null ? "" : token, "requestKey", requestKey, "claimId", UUID.randomUUID().toString()));
@@ -105,8 +117,10 @@ public class QueueService {
         body.put("generation", generation(context)); body.put("memberId", member); body.put("popupId", popup);
         body.put("ticketId", ticket.path("id").asString()); body.put("entryId", ticket.path("entryId").asString());
         body.put("claimId", ticket.path("claimId").asString()); body.put("requestKey", requestKey);
-        body.put("receivedAt", receivedAt.toString());
-        return core.post("claims", body);
+        Instant firstReceivedAt = ticket.has("claimSec") ? instant(ticket, "claimSec", "claimNano") : receivedAt;
+        body.put("receivedAt", firstReceivedAt.toString());
+        String claimId = core.post("claims", body).path("claimId").asString();
+        return new ReservationClaim(claimId, ticket.path("id").asString(), ticket.path("entryId").asString(), firstReceivedAt);
     }
 
     private JsonNode context(long member, long popup, Instant now) {

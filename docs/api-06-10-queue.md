@@ -78,7 +78,9 @@ V10 마이그레이션의 `queue_control`은 회차와 중단 상태, `queue_res
 | queue-app 내부 경로 | 용도 |
 | --- | --- |
 | POST /internal/queue/resume | 운영자가 대조 후 새 회차를 명시적으로 재개 |
-| POST /internal/queue/reservations/begin | memberId/popupId/entryToken/requestKey/receivedAt을 검증하고 같은 불투명 claimId 반환 |
+| POST /internal/queue/reservations/verify | API-11의 회원·팝업·입장 토큰을 검증하고 번호표 ID와 선택적 예약 만료 시각을 반환 |
+| POST /internal/queue/reservations/begin | API-12의 입장 권한과 최초 접수 시각을 검증하고 해당 claim의 ID·번호표 ID·입장 ID·최초 접수 시각을 반환 |
+| POST /internal/queue/reservations/failed | MySQL에 실패가 기록된 claim을 Redis에서 해제. 이후 같은 키로 새 선점 가능 |
 | POST /internal/queue/reservations/committed | memberId/popupId/ticketId/entryId/reservationId의 실제 MySQL 커밋 확인·멱등 완료 |
 
 테스트와 앱 내부에서는 queueAdmissionWorker.runOnce(), queueRecoveryControl.resumeAfterReconciliation(), queueReservationLifecycle.beginReservation(...), reservationCommitted(...)를 같은 실제 구현의 진입점으로 사용한다. 자동 작업을 끈 테스트도 실제 Redis Lua와 core HTTP/MySQL을 사용한다.
@@ -103,6 +105,8 @@ core·MySQL과 Redis가 정상이고 처리 중 요청의 최종 결과가 확�
 
 미설정 한도의 0은 운영 권장값이 아니라 발급·호출을 활성화하지 않는 안전한 초기 상태다. 정책 시간은 call-grace=180s, auto-start-delay=60s, booking-duration=300s, history-retention-after-close=24h이며 Spring `popeye.queue.*` 설정으로 공급한다. worker·한도 값과 인증 정책을 변경하면 명세·클라이언트·검증 기준도 함께 확인한다. `/actuator/health`는 기존 프로세스 생존 확인 용도이며 업무 의존성 준비 완료를 의미하지 않는다.
 
-적용 순서는 V10 스키마 적용 → core 내부 인증 설정과 배포 → queue 설정·배포 → 처리 중 결과 확인과 수동 재개다. 원복 시 먼저 신규 호출을 중단하고 처리 중 결과를 확인한 뒤 앱을 되돌린다. 확정 예약을 삭제하지 않으며 V10 테이블은 진행 중 기록을 확인하기 전 삭제하지 않는다.
+적용 순서는 V10·V11 스키마 적용 → core·queue 내부 인증 설정과 배포 → 처리 중 결과 확인과 수동 재개 → core의 API-11·12 연동 활성화다. core에 내부 queue 주소를 `QUEUE_BASE_URL`로 지정하고, queue에 내부 core 주소를 `QUEUE_CORE_BASE_URL`로 지정한다. 두 앱의 `QUEUE_INTERNAL_SECRET`은 같은 값을 사용한다. 원복 시 먼저 신규 호출을 중단하고 처리 중 결과를 확인한 뒤 앱을 되돌린다. 확정 예약을 삭제하지 않으며 V10 테이블은 진행 중 기록을 확인하기 전 삭제하지 않는다.
 
-이번 범위는 API-06~10과 실제 lifecycle·복구 진입점이다. **현재 API-11·12의 HTTP 처리기가 새 lifecycle을 호출하도록 연결하는 작업은 후속 범위**다. API-12의 최초 접수 시각 전달, DB 실패·성공 이후 완료 통지, 실제 트랜잭션과 선점의 결합은 별도 연계 검증이 필요하다. 운영자 권한 분리·실제 Nginx 캐시·폭주 트래픽·성능 목표 달성도 제공 테스트만으로 입증하지 않는다.
+API-11은 입장 후 타이머 시작 전에도 조회할 수 있다. API-12는 대기열에서 선점을 받은 뒤 동일 트랜잭션에서 좌석 차감, 예약 저장, 선점 확정을 수행한다. MySQL 커밋이 끝나면 queue에 완료를 통지한다. 같은 키의 확정 예약은 대기열이 중단됐거나 입장 권한이 만료된 뒤에도 MySQL에서 반환한다. 다른 키의 요청이 진행 중인 선점과 충돌하면 `409 REQUEST_IN_PROGRESS`를 반환한다. 대기열 장애 시 신규 요청은 `503 SERVICE_BUSY`와 `Retry-After: 1`을 받는다.
+
+예약 트랜잭션 실패 시 MySQL에서 선점을 실패 처리하고 queue에 알린다. 통지가 유실돼도 작업자가 MySQL의 확정·실패 상태를 확인해 반영한다. MySQL에서 최종 상태를 확인할 수 없는 선점은 복구 대조 대상으로 유지한다. 운영자 권한 분리·실제 Nginx 캐시·폭주 트래픽·성능 목표는 별도 검증 범위다.

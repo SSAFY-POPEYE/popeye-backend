@@ -19,6 +19,7 @@ final class QueueTestInfrastructure implements AutoCloseable {
     final String mysql = "popeye-queue-test-mysql-" + suffix;
     final String redis = "popeye-queue-test-redis-" + suffix;
     final int corePort = freePort();
+    final int queuePort = freePort();
     int mysqlPort;
     int redisPort;
     private boolean closed;

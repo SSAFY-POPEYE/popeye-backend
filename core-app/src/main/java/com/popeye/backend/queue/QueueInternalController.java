@@ -17,7 +17,9 @@ public class QueueInternalController {
     public QueueInternalController(QueueControlRepository control) { this.control = control; }
     public record Generation(String generation) {}
     public record Completion(long memberId, long popupId, String ticketId, String entryId, String reservationId) {}
-    public record Candidate(long memberId, long popupId, String ticketId, String entryId) {}
+    public record Candidate(long memberId, long popupId, String ticketId, String entryId, String claimId) {}
+    public record Reconciled(long memberId, long popupId, String ticketId, String entryId,
+                             String reservationId, String failedClaimId) {}
 
     @GetMapping("/control") QueueControlRepository.Control control() { return control.control(); }
     @GetMapping("/context") QueueControlRepository.Context context(@RequestParam long memberId, @RequestParam long popupId) {
@@ -35,13 +37,18 @@ public class QueueInternalController {
     @PostMapping("/committed") boolean committed(@RequestBody Completion body) {
         return control.committed(body.memberId(), body.popupId(), body.ticketId(), body.entryId(), body.reservationId());
     }
-    @PostMapping("/reconcile") java.util.List<Completion> reconcile(@RequestBody java.util.List<Candidate> candidates) {
-        var result = new java.util.ArrayList<Completion>();
+    @PostMapping("/reconcile") java.util.List<Reconciled> reconcile(@RequestBody java.util.List<Candidate> candidates) {
+        var result = new java.util.ArrayList<Reconciled>();
         for (var candidate : candidates) {
             var saved = control.reservation(candidate.memberId(), candidate.popupId());
             if (saved != null && saved.ticketId().equals(candidate.ticketId())) {
                 control.committed(candidate.memberId(), candidate.popupId(), candidate.ticketId(), candidate.entryId(), saved.reservationId());
-                result.add(new Completion(candidate.memberId(), candidate.popupId(), candidate.ticketId(), candidate.entryId(), saved.reservationId()));
+                result.add(new Reconciled(candidate.memberId(), candidate.popupId(), candidate.ticketId(),
+                        candidate.entryId(), saved.reservationId(), null));
+            } else if (candidate.claimId() != null && control.failedClaim(candidate.claimId(), candidate.memberId(),
+                    candidate.popupId(), candidate.ticketId(), candidate.entryId())) {
+                result.add(new Reconciled(candidate.memberId(), candidate.popupId(), candidate.ticketId(),
+                        candidate.entryId(), null, candidate.claimId()));
             }
         }
         return result;

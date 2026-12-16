@@ -8,7 +8,8 @@ import java.util.UUID;
 
 import com.popeye.backend.popup.repository.PopupRepository;
 import com.popeye.backend.popup.repository.PopupRepository.ReservationSlot;
-import com.popeye.backend.reservation.EntryAccessVerifier.Granted;
+import com.popeye.backend.queue.QueueControlRepository;
+import com.popeye.backend.reservation.QueueReservationClient.Claim;
 import com.popeye.backend.reservation.ReservationService.Command;
 import com.popeye.backend.reservation.ReservationService.Failure;
 import com.popeye.backend.reservation.ReservationService.Outcome;
@@ -24,23 +25,25 @@ class ReservationWriter {
     private final ReservationRepository reservations;
     private final PopupRepository popups;
     private final Clock clock;
+    private final QueueControlRepository queueControl;
 
-    ReservationWriter(ReservationRepository reservations, PopupRepository popups,
+    ReservationWriter(ReservationRepository reservations, PopupRepository popups, QueueControlRepository queueControl,
                       @Qualifier("applicationClock") Clock clock) {
         this.reservations = reservations;
         this.popups = popups;
         this.clock = clock;
+        this.queueControl = queueControl;
     }
 
     @Transactional(isolation = Isolation.SERIALIZABLE, rollbackFor = Exception.class)
-    public Outcome confirm(Command command, Optional<Granted> grant) {
+    public Outcome confirm(Command command, Optional<UUID> ticket, Optional<Claim> claim) {
         // Serialize requests for one member even when they select different slots.
         if (!reservations.lockMember(command.memberId())) {
             throw new Failure(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "로그인이 필요해요.");
         }
 
         // Acquire the slot lock before querying absent reservation keys under SERIALIZABLE.
-        var slot = grant.flatMap(ignored -> popups.lockReservationSlot(
+        var slot = ticket.flatMap(ignored -> popups.lockReservationSlot(
                 command.popupId(), command.slotId(), command.receivedAt()));
         var replay = reservations.findByKey(command.memberId(), command.key());
         if (replay.isPresent()) {
@@ -52,11 +55,18 @@ class ReservationWriter {
             return new Outcome(existing.get(), false);
         }
 
-        var verified = grant.orElseThrow(Failure::notEntered);
+        UUID ticketId = ticket.orElseThrow(Failure::notEntered);
+        claim.ifPresent(accepted -> {
+            if (!queueControl.lockPendingClaim(accepted.claimId(), command.memberId(), command.popupId(),
+                    command.key(), ticketId, accepted.entryId())) {
+                throw QueueReservationClient.Failure.busy();
+            }
+        });
         checkSlot(command, slot);
         popups.incrementBookingCount(command.popupId(), command.slotId());
-        var booking = reservations.insert(command, verified.ticketId(), reservationNumber(),
+        var booking = reservations.insert(command, ticketId, reservationNumber(),
                 clock.instant().truncatedTo(ChronoUnit.MICROS));
+        claim.ifPresent(accepted -> queueControl.commitClaim(accepted.claimId()));
         return new Outcome(booking, true);
     }
 

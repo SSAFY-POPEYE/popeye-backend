@@ -14,6 +14,7 @@ import com.popeye.backend.popup.dto.PopupValidationError;
 import com.popeye.backend.popup.dto.PopupValidationError.FieldError;
 import com.popeye.backend.popup.service.PopupTimeSlotService;
 import com.popeye.backend.reservation.EntryAccessVerifier;
+import com.popeye.backend.reservation.QueueReservationClient;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -31,6 +32,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -72,6 +74,8 @@ class PopupTimeSlotController {
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
     @ApiResponse(responseCode = "501", description = "NOT_IMPLEMENTED — 입장 토큰 검증 연동 전",
             content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
+    @ApiResponse(responseCode = "503", description = "SERVICE_BUSY — 대기열 장애",
+            content = @Content(schema = @Schema(implementation = PopupValidationError.class)))
     ResponseEntity<?> getPopupTimeSlots(@PathVariable String popupId,
                                         @AuthenticationPrincipal MemberPrincipal member,
                                         HttpServletRequest request) {
@@ -97,6 +101,11 @@ class PopupTimeSlotController {
             case EntryAccessVerifier.Rejection.ENTRY_EXPIRED -> error(HttpStatus.FORBIDDEN, "ENTRY_EXPIRED", "예약 가능 시간이 지났어요.");
             case EntryAccessVerifier.Granted ignored -> findTimeSlots(id, observedAt);
         };
+    }
+
+    @ExceptionHandler(QueueReservationClient.Failure.class)
+    ResponseEntity<PopupValidationError> queueFailure(QueueReservationClient.Failure failure) {
+        return failure.response();
     }
 
     private ResponseEntity<?> findTimeSlots(long popupId, Instant observedAt) {
