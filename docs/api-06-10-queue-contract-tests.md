@@ -58,7 +58,7 @@ API-08 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴
 | src/test / QueueContractSupport, QueueTestTokens | 실제 발급기·RSA 키·이동 Clock·응답 검증. 업무 컨트롤러·상태 머신 구현 없음 |
 | src/test / QueueJwtHttpAuthenticationTests 변경 | 기존 인증 probe를 /api/__authentication_probe/*로 이동, 테스트 보안 체인은 그 경로에만 적용 |
 | src/integrationTest / QueueWorkflowIntegrationTests | 번호 발급·상태·동시성·기한 경계·재줄서기·개인 정보·스냅샷·core 장애·확정 예약 우선 35건 |
-| src/integrationTest / QueueAdmissionIntegrationTests | 전체 예매 한도·단일 슬롯 반환·일반 서비스 접근·처리 중 보호·지연 시작 6건 |
+| src/integrationTest / QueueAdmissionIntegrationTests | 전체 예매 한도·단일 슬롯 반환·일반 서비스 접근·처리 중 보호·지연 시작 및 API-07 일반/재줄서기의 기한 경계·반복 요청 409·정보 불변 8건 |
 | src/integrationTest / QueuePerPopupLimitIntegrationTests | G와 별도로 팝업별 C가 적용됨 1건 |
 | src/integrationTest / QueueRecoveryIntegrationTests | 실제 중단·유실·수동 재개·기존 예약 보존·이전 회차 통지 4건 |
 | src/integrationTest / QueueMultiInstanceIntegrationTests | 독립 앱 두 개의 공유 Redis 발급·호출 경쟁 1건 |

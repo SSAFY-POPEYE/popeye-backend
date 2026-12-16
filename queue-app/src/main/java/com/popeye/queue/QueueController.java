@@ -64,12 +64,12 @@ public class QueueController {
     ResponseEntity<?> failure(QueueFailure failure) {
         String message = switch (failure.code) {
             case "POPUP_NOT_FOUND" -> "찾을 수 없는 팝업이에요";
-            case "QUEUE_NOT_OPEN" -> "아직 번호표 발급 시간이 아니에요.";
-            case "TURN_MISSED" -> "입장 기한이 지났어요. 상태를 확인한 뒤 다시 줄을 서 주세요.";
-            case "ENTRY_EXPIRED" -> "예약 가능 시간이 지났어요.";
+            case "QUEUE_NOT_OPEN" -> "아직 열리지 않았어요";
+            case "TURN_MISSED" -> "이미 지나간 번호예요";
+            case "ENTRY_EXPIRED" -> "예약 시간이 끝났어요. 예약하려면 다시 줄을 서 주세요";
             case "QUEUE_TICKET_CHANGED" -> "현재 번호표를 다시 확인해 주세요.";
             case "ALREADY_ENTERED" -> "이미 입장했어요. 기존 입장 권한을 확인해 주세요.";
-            case "ALREADY_RESERVED" -> "이미 확정된 예약이 있어요.";
+            case "ALREADY_RESERVED" -> "이미 예약한 팝업이에요";
             case "NO_TICKET" -> "본인의 번호표를 확인해 주세요.";
             case "NOT_YOUR_TURN" -> "아직 입장 차례가 아니에요.";
             case "NOT_ENTERED" -> "해당 팝업에 입장해 주세요.";

@@ -47,7 +47,7 @@ local function state(t, status)
     return cjson.encode({status=status or 200, code=t and codes[t.state] or 'NOT_QUEUED', ticket=t or cjson.null})
 end
 local function issueResult(t, status)
-    if t.pending then return fail(503, 'SERVICE_BUSY') end
+    if t.pending then return fail(409, 'ALREADY_ENTERED') end
     if t.state == 'MISSED' then return fail(409, 'TURN_MISSED') end
     if t.state == 'EXPIRED' then return fail(403, 'ENTRY_EXPIRED') end
     if t.state == 'ENTERED' then return fail(409, 'ALREADY_ENTERED') end
@@ -150,7 +150,7 @@ if a.action == 'issue' then
             return issueResult(t, 200)
         end
         if not t or previous.id ~= t.id then return fail(409, 'QUEUE_TICKET_CHANGED') end
-        if t.pending then return fail(503, 'SERVICE_BUSY') end
+        if t.pending then return fail(409, 'ALREADY_ENTERED') end
         if t.state ~= 'MISSED' and t.state ~= 'EXPIRED' then return fail(409, 'QUEUE_TICKET_CHANGED') end
         previous.successor = a.newTicketId; save(previous)
     elseif t then

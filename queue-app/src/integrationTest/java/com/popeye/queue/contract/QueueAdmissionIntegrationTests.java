@@ -6,8 +6,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.popeye.queue.QueueApplication;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import tools.jackson.databind.JsonNode;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -100,20 +103,78 @@ class QueueAdmissionIntegrationTests extends QueueWorkflowSupport {
         // Given: production claim entry point, not a test-side pending flag.
         var entry = ready(member); ready(other); long waiting = user(); ticket(waiting);
         CLOCK.set(NOW.plusSeconds(359)); String key = java.util.UUID.randomUUID().toString();
-        Object claim = invoke("queueReservationLifecycle", "beginReservation", member, popup,
-                entry.path("entryToken").asString(), key, CLOCK.instant());
-        assertNotNull(claim);
-        assertEquals(claim, invoke("queueReservationLifecycle", "beginReservation", member, popup,
-                entry.path("entryToken").asString(), key, CLOCK.instant()));
-        // When: the accepted transaction has no known final result; expiry alone cannot free its slot.
-        CLOCK.set(NOW.plusSeconds(360)); tick();
-        // Then: the OTHER expired entry frees one slot; one pending claim still occupies the other.
-        state(waiting, popup, "QUEUE_READY");
-        long extra = user(); ticket(extra); tick(); state(extra, popup, "QUEUE_WAITING");
-        error(issue(member, popup, JSON.writeValueAsString(Map.of("requeueFromTicketId", entry.path("ticketId").asString()))), 503, "SERVICE_BUSY");
-        long reservation = reserve(member, popup, entry.path("ticketId").asString());
-        invoke("queueReservationLifecycle", "reservationCommitted", member, popup,
-                entry.path("ticketId").asString(), entry.path("entryId").asString(), Long.toString(reservation));
-        tick(); state(extra, popup, "QUEUE_READY");
+        try (var reservation = new PendingReservationCleanup(entry)) {
+            Object claim = invoke("queueReservationLifecycle", "beginReservation", member, popup,
+                    entry.path("entryToken").asString(), key, CLOCK.instant());
+            assertNotNull(claim);
+            assertEquals(claim, invoke("queueReservationLifecycle", "beginReservation", member, popup,
+                    entry.path("entryToken").asString(), key, CLOCK.instant()));
+            // When: the accepted transaction has no known final result; expiry alone cannot free its slot.
+            CLOCK.set(NOW.plusSeconds(360)); tick();
+            // Then: the OTHER expired entry frees one slot; one pending claim still occupies the other.
+            state(waiting, popup, "QUEUE_READY");
+            long extra = user(); ticket(extra); tick(); state(extra, popup, "QUEUE_WAITING");
+            error(issue(member, popup), 409, "ALREADY_ENTERED");
+            error(issue(member, popup, JSON.writeValueAsString(Map.of("requeueFromTicketId", entry.path("ticketId").asString()))), 409, "ALREADY_ENTERED");
+            reservation.complete();
+            tick(); state(extra, popup, "QUEUE_READY");
+        }
+    }
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void inFlightReservationRejectsTicketRequestsWithoutChangingEntry(boolean requeue) throws Exception {
+        // Given: an accepted reservation is still in flight when its booking deadline arrives.
+        var entry = ready(member);
+        CLOCK.set(NOW.plusSeconds(359));
+        var receivedAt = CLOCK.instant();
+        String key = java.util.UUID.randomUUID().toString();
+        try (var reservation = new PendingReservationCleanup(entry)) {
+            Object claim = invoke("queueReservationLifecycle", "beginReservation", member, popup,
+                    entry.path("entryToken").asString(), key, receivedAt);
+            assertNotNull(claim);
+            var before = state(member, popup, "ENTRY_GRANTED");
+            String body = requeue
+                    ? JSON.writeValueAsString(Map.of("requeueFromTicketId", entry.path("ticketId").asString()))
+                    : "{}";
+            // When: repeat either API-07 request before, at, and after the booking deadline.
+            for (long seconds : new long[] {359, 360, 361}) {
+                CLOCK.set(NOW.plusSeconds(seconds)); tick();
+                // Then: a pending reservation remains entered; retries never replace its ticket or entry.
+                for (int retry = 0; retry < 2; retry++) error(issue(member, popup, body), 409, "ALREADY_ENTERED");
+                var after = state(member, popup, "ENTRY_GRANTED");
+                assertEquals(before.path("ticket"), after.path("ticket"));
+                for (String field : List.of("entryId", "entryToken", "startedAt", "expiresAt")) {
+                    assertEquals(before.path("entry").path(field), after.path("entry").path(field), field);
+                }
+                assertEquals(claim, invoke("queueReservationLifecycle", "beginReservation", member, popup,
+                        entry.path("entryToken").asString(), key, receivedAt));
+            }
+            assertEquals(2, issued(other, popup).path("ticket").path("number").asLong());
+        }
+    }
+
+    /** Commit this scenario's reservation even after an assertion fails; keep cleanup failures suppressed on the original failure. */
+    private final class PendingReservationCleanup implements AutoCloseable {
+        private final String ticketId;
+        private final String entryId;
+        private Long reservationId;
+        private boolean completed;
+
+        PendingReservationCleanup(JsonNode entry) {
+            ticketId = entry.path("ticketId").asString();
+            entryId = entry.path("entryId").asString();
+        }
+
+        void complete() throws Exception {
+            if (completed) return;
+            if (reservationId == null) reservationId = reserve(member, popup, ticketId);
+            invoke("queueReservationLifecycle", "reservationCommitted", member, popup,
+                    ticketId, entryId, Long.toString(reservationId));
+            assertEquals(0, scalar("SELECT COUNT(*) FROM queue_reservation_claims "
+                    + "WHERE member_id=? AND popup_id=? AND ticket_id=? AND entry_id=? AND status='PENDING'",
+                    member, popup, ticketId, entryId), "This scenario must not leave a pending reservation claim");
+            completed = true;
+        }
+
+        @Override public void close() throws Exception { complete(); }
     }
 }
