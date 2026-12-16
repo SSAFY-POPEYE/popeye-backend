@@ -1,7 +1,6 @@
 package com.popeye.queue.contract;
 
 import java.sql.Timestamp;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -15,8 +14,6 @@ import com.popeye.backend.PopeyeBackendApplication;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.dao.DataAccessException;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -138,26 +135,7 @@ abstract class QueueWorkflowSupport extends QueueContractSupport {
     JsonNode state(long user, long popup, String code) throws Exception {
         var data = success(me(user, popup), 200, code); stateShape(data, popup); return data;
     }
-    void resume() throws Exception {
-        awaitQueueRedis();
-        invoke("queueRecoveryControl", "resumeAfterReconciliation");
-    }
-
-    private void awaitQueueRedis() throws InterruptedException {
-        // The fixture's fresh socket can return PONG before the queue app's shared Lettuce connection recovers.
-        var connectionFactory = context.getBean(StringRedisTemplate.class).getConnectionFactory();
-        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
-        DataAccessException lastFailure = null;
-        do {
-            try (var connection = connectionFactory.getConnection()) {
-                if ("PONG".equals(connection.ping())) return;
-            } catch (DataAccessException failure) {
-                lastFailure = failure;
-            }
-            Thread.sleep(100);
-        } while (System.nanoTime() < deadline);
-        throw new AssertionError("Queue app Redis connection did not become ready before resume", lastFailure);
-    }
+    void resume() throws Exception { invoke("queueRecoveryControl", "resumeAfterReconciliation"); }
     Object invoke(String beanName, String methodName, Object... arguments) throws Exception {
         assertTrue(context.containsBean(beanName), "Missing production lifecycle seam: " + beanName);
         var bean = context.getBean(beanName);
