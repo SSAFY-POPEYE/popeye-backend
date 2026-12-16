@@ -118,6 +118,8 @@ API-12 예약 확정(`POST /api/popups/{popupId}/reservations`)은 Swagger `rese
 
 `common` 그룹에서 API-05 서버 시각(`GET /api/server-time`)을 인증 없이 조회할 수 있습니다. 응답 시각은 서울 오프셋의 ISO 8601 문자열로 밀리초까지 표시되며, `Cache-Control: no-store`를 사용합니다. [common OpenAPI JSON](http://localhost:8080/v3/api-docs/common)에서 응답 예시와 헤더를 확인할 수 있습니다.
 
+API-18 화면 오류 수집(`POST /api/client-errors`)은 인증 없이 `message`, `url`, 오프셋이 포함된 ISO 8601 `occurredAt`을 받습니다. 브라우저에 스택이 있으면 `stack`을 함께 보낼 수 있습니다. 본문은 최대 64 KiB이며 `message`·`url`은 각각 2,048자, `stack`은 8,192자까지 받습니다. 접수한 오류는 애플리케이션 로그에 기록하며 URL은 경로만 남깁니다. 성공 응답은 본문 없는 `204`입니다. 프론트는 전송 실패 시 자동으로 재시도하지 않습니다.
+
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.

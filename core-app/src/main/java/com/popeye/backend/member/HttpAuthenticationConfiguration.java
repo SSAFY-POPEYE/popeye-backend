@@ -27,6 +27,7 @@ class HttpAuthenticationConfiguration {
                 paths.matcher(HttpMethod.POST, "/auth/signup"), paths.matcher(HttpMethod.POST, "/auth/login"),
                 paths.matcher(HttpMethod.GET, "/popups"), paths.matcher(HttpMethod.GET, "/popups/{id}"),
                 paths.matcher(HttpMethod.GET, "/server-time"),
+                paths.matcher(HttpMethod.POST, "/client-errors"),
                 // Preserve current documentation and health access; deployment exposure is separate.
                 operationalPaths.matcher(HttpMethod.GET, "/swagger-ui.html"),
                 operationalPaths.matcher(HttpMethod.GET, "/swagger-ui/**"),

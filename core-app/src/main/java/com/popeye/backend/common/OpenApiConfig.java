@@ -54,7 +54,7 @@ public class OpenApiConfig {
     GroupedOpenApi commonApiGroup() {
         return GroupedOpenApi.builder()
                 .group("common")
-                .pathsToMatch(API_PREFIX + "/server-time")
+                .pathsToMatch(API_PREFIX + "/server-time", API_PREFIX + "/client-errors")
                 .build();
     }
 }
