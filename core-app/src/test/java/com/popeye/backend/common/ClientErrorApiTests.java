@@ -1,5 +1,8 @@
 package com.popeye.backend.common;
 
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -10,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,9 +41,11 @@ class ClientErrorApiTests {
     private static final String PATH = "/api/client-errors";
     private static final String REPORT = """
             {
+              "eventId": "%s",
               "message": "API-18 browser error",
               "stack": "at renderQueue (queue.js:42:9)",
-              "url": "/popups/12/queue",
+              "pagePath": "/popups/12/queue",
+              "errorType": "RENDER_ERROR",
               "occurredAt": "2026-12-18T14:03:12+09:00"
             }
             """;
@@ -47,74 +53,101 @@ class ClientErrorApiTests {
     @Autowired
     private MockMvc mvc;
 
+    @Autowired
+    private StringRedisTemplate redis;
+
     @MockitoBean
     private JdbcClient jdbc;
 
     @Test
-    void acceptsAnAnonymousReportWithNoResponseBodyAndLogsItsFields(CapturedOutput output) throws Exception {
-        submit(REPORT)
-                .andExpect(status().isNoContent())
-                .andExpect(content().string(""));
+    void acceptsAnAnonymousReportAndLogsItsFields(CapturedOutput output) throws Exception {
+        UUID eventId = UUID.randomUUID();
+        submit(REPORT.formatted(eventId))
+                .andExpect(status().isAccepted())
+                .andExpect(content().json("""
+                        {"code":"CLIENT_ERROR_ACCEPTED","data":{"eventId":"%s"}}
+                        """.formatted(eventId)));
 
         assertThat(output.getAll().lines().filter(line -> line.contains("API-18 browser error")).toList())
                 .singleElement()
                 .satisfies(event -> assertThat(event)
-                        .contains("message", "stack", "url", "occurredAt",
-                                "at renderQueue (queue.js:42:9)", "/popups/12/queue")
+                        .contains("message", "stack", "pagePath", "occurredAt", "receivedAt",
+                                "at renderQueue (queue.js:42:9)", "/popups/12/queue",
+                                "RENDER_ERROR", eventId.toString())
                         .containsAnyOf("2026-12-18T14:03:12+09:00", "2026-12-18T05:03:12Z"));
     }
 
     @Test
     void logsThePagePathWithoutItsQueryFragmentOrRequestCredentials(CapturedOutput output) throws Exception {
-        String report = REPORT.replace("API-18 browser error", "API-18 sanitized report")
-                .replace("/popups/12/queue", "/popups/12/queue?trace=query-marker#fragment-marker");
+        String report = REPORT.formatted(UUID.randomUUID()).replace("API-18 browser error", "API-18 sanitized report")
+                .replace("/popups/12/queue", "/popups/12/queue?trace=query-marker#fragment-marker")
+                .replace("queue.js:42:9", "https://example.test/queue.js?trace=stack-query#stack-fragment");
 
         mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(report)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer auth-header-marker")
                         .cookie(new Cookie("session", "cookie-marker")))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isAccepted());
 
-        assertThat(output.getAll()).contains("API-18 sanitized report", "/popups/12/queue")
-                .doesNotContain("query-marker", "fragment-marker", "auth-header-marker", "cookie-marker");
+        assertThat(output.getAll()).contains("API-18 sanitized report", "/popups/12/queue", "https://example.test/queue.js")
+                .doesNotContain("query-marker", "fragment-marker", "stack-query", "stack-fragment",
+                        "auth-header-marker", "cookie-marker");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-        "{",
-        """
-        {"message": {}, "stack": "stack", "url": "/", "occurredAt": "2026-12-18T14:03:12+09:00"}
-        """,
-        """
-        {"message": "error", "stack": [], "url": "/", "occurredAt": "2026-12-18T14:03:12+09:00"}
-        """,
-        """
-        {"message": "error", "stack": "stack", "url": [], "occurredAt": "2026-12-18T14:03:12+09:00"}
-        """,
-        """
-        {"message": "error", "stack": "stack", "url": "/", "occurredAt": "not-a-date"}
-        """,
-        """
-        {"message": "error", "stack": "stack", "url": "/", "occurredAt": "2026-12-18T14:03:12"}
-        """
+        "\"message\": {}",
+        "\"stack\": []",
+        "\"pagePath\": []",
+        "\"occurredAt\": \"not-a-date\"",
+        "\"occurredAt\": \"2026-12-18T14:03:12\"",
+        "\"eventId\": \"1-1-1-1-1\"",
+        "\"errorType\": \"UNKNOWN\""
     })
-    void rejectsMalformedJsonWrongFieldTypesAndInvalidOrOffsetlessTimestamps(String body) throws Exception {
-        submit(body).andExpect(status().isBadRequest());
+    void rejectsInvalidFieldsWhenTheRestOfTheReportIsValid(String invalidField) throws Exception {
+        String field = invalidField.substring(0, invalidField.indexOf(':'));
+        String report = REPORT.formatted(UUID.randomUUID())
+                .replaceFirst(field + ": \"[^\"]*\"", java.util.regex.Matcher.quoteReplacement(invalidField));
+        submit(report).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void rejectsMalformedJson() throws Exception {
+        submit("{").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void acceptsDuplicateEventIdsButLogsOnlyTheFirstReport(CapturedOutput output) throws Exception {
+        UUID eventId = UUID.randomUUID();
+        String report = REPORT.formatted(eventId).replace("API-18 browser error", "API-18 deduplicated report")
+                .replace("\"stack\": \"at renderQueue (queue.js:42:9)\",", "\"appVersion\": \"example-1.0.0\",");
+
+        submit(report).andExpect(status().isAccepted()).andExpect(jsonPath("$.data.eventId").value(eventId.toString()));
+        submit(report).andExpect(status().isAccepted()).andExpect(jsonPath("$.data.eventId").value(eventId.toString()));
+
+        assertThat(output.getAll().lines().filter(line -> line.contains("API-18 deduplicated report")).toList())
+                .singleElement().satisfies(event -> assertThat(event).contains("example-1.0.0"));
+        assertThat(redis.getExpire("popeye:client-errors:" + eventId, TimeUnit.SECONDS))
+                .isBetween(86_390L, 86_400L);
     }
 
     @Test
     void rejectsAnOversizedMessageEvenWhenTheRestOfTheReportIsValid() throws Exception {
-        String report = REPORT.replace("API-18 browser error", "x".repeat(16 * 1024));
+        String report = REPORT.formatted(UUID.randomUUID()).replace("API-18 browser error", "x".repeat(1_001));
         submit(report).andExpect(status().isBadRequest());
     }
 
     @Test
     void rejectsAnOversizedBodyEvenWhenAllDecodedFieldsAreSmall() throws Exception {
-        String report = " ".repeat(1024 * 1024) + REPORT;
-        submit(report).andExpect(status().is(413));
+        String body = REPORT.formatted(UUID.randomUUID());
+        int padding = 16 * 1024 - body.length();
+        submit(" ".repeat(padding) + body).andExpect(status().isAccepted());
+        submit(" ".repeat(padding + 1) + body).andExpect(status().is(413))
+                .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
     }
 
     @Test
-    void documentsTheRequestAndNoContentResponseInOpenApi() throws Exception {
+    void documentsTheRequestAndAcceptedResponseInOpenApi() throws Exception {
         String operation = "$.paths['" + PATH + "'].post";
         String request = operation + ".requestBody.content['application/json']";
 
@@ -123,9 +156,9 @@ class ClientErrorApiTests {
                 .andExpect(jsonPath(operation).exists())
                 .andExpect(jsonPath(request + ".schema").exists())
                 .andExpect(jsonPath(request).value(anyOf(hasKey("example"), hasKey("examples"))))
-                .andExpect(jsonPath(operation + ".responses['204']").exists())
-                .andExpect(jsonPath(operation + ".responses['204'].content").doesNotExist())
-                .andExpect(jsonPath(operation + ".responses['400']").exists());
+                .andExpect(jsonPath(operation + ".responses['202'].content['application/json'].schema").exists())
+                .andExpect(jsonPath(operation + ".responses['400']").exists())
+                .andExpect(jsonPath(operation + ".responses['413'].content['application/json'].schema").exists());
     }
 
     private ResultActions submit(String body) throws Exception {
