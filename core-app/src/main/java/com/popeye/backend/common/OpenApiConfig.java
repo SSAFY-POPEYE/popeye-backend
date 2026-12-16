@@ -36,7 +36,8 @@ public class OpenApiConfig {
         return GroupedOpenApi.builder()
                 .group("popup")
                 .pathsToMatch(API_PREFIX + "/popups", API_PREFIX + "/popups/{popupId}",
-                        API_PREFIX + "/popups/{popupId}/time-slots", API_PREFIX + "/host/popups")
+                        API_PREFIX + "/popups/{popupId}/time-slots", API_PREFIX + "/host/popups",
+                        API_PREFIX + "/host/popups/{popupId}")
                 .build();
     }
 

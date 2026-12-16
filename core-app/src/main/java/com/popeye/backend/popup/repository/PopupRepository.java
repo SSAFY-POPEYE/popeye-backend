@@ -113,6 +113,42 @@ public class PopupRepository {
                 .list();
     }
 
+    public Optional<OwnedDetailRow> findOwnedDetail(long memberId, long popupId) {
+        return jdbc.sql("""
+                SELECT p.id, p.name, p.location, p.description, p.operation_start_date, p.operation_ends_at,
+                       UNIX_TIMESTAMP(p.booking_opens_at) AS opens_at_epoch, p.max_companions,
+                       UNIX_TIMESTAMP(p.created_at) AS created_at_epoch
+                FROM popups p
+                WHERE p.id = :popupId AND p.owner_id = :memberId
+                """)
+                .param("popupId", popupId).param("memberId", memberId)
+                .query((row, index) -> new OwnedDetailRow(
+                        row.getLong("id"), row.getString("name"), row.getString("location"),
+                        row.getString("description"), row.getObject("operation_start_date", LocalDate.class),
+                        row.getObject("operation_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                        fromEpochSeconds(row.getBigDecimal("opens_at_epoch")), row.getInt("max_companions"),
+                        fromEpochSeconds(row.getBigDecimal("created_at_epoch"))))
+                .optional();
+    }
+
+    public List<OwnedSlotRow> findOwnedSlots(long memberId, long popupId, Instant now) {
+        return jdbc.sql("""
+                SELECT s.id, UNIX_TIMESTAMP(s.starts_at) AS starts_at_epoch,
+                       UNIX_TIMESTAMP(s.ends_at) AS ends_at_epoch, s.capacity,
+                       ((%s) AND %s) AS available
+                FROM popup_slots s
+                JOIN popups p ON p.id = s.popup_id
+                WHERE p.id = :popupId AND p.owner_id = :memberId
+                ORDER BY s.starts_at, s.id
+                """.formatted(ELIGIBLE_SLOT, HAS_CAPACITY))
+                .param("popupId", popupId).param("memberId", memberId).param("nowEpoch", epochSeconds(now))
+                .query((row, index) -> new OwnedSlotRow(row.getLong("id"),
+                        fromEpochSeconds(row.getBigDecimal("starts_at_epoch")),
+                        fromEpochSeconds(row.getBigDecimal("ends_at_epoch")), row.getInt("capacity"),
+                        row.getBoolean("available")))
+                .list();
+    }
+
     public Optional<DetailRow> findPublicDetail(long popupId, Instant now) {
         return jdbc.sql("""
                 SELECT p.id, p.name, p.location, p.description, p.operation_start_date, p.operation_ends_at,
@@ -227,4 +263,9 @@ public class PopupRepository {
 
     public record OwnedPopupRow(long popupId, String name, String location, LocalDate startDate, Instant endsAt,
                                 Instant opensAt, boolean hasAvailableSlot, Instant createdAt) {}
+
+    public record OwnedDetailRow(long popupId, String name, String location, String description, LocalDate startDate,
+                                 Instant endsAt, Instant opensAt, int maxCompanions, Instant createdAt) {}
+
+    public record OwnedSlotRow(long slotId, Instant startsAt, Instant endsAt, int capacity, boolean available) {}
 }

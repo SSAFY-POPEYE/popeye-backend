@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(JwtHttpAuthenticationTests.Probes.class)
 class JwtHttpAuthenticationTests extends LoginContractSupport {
     private static final String ORIGIN = "https://frontend.example.test";
-    private static final String PROTECTED = "/api/host/popups/12";
+    private static final String PROTECTED = "/api/__authentication_probe/get";
     private static final String MESSAGE = "로그인이 필요하거나 인증 정보가 유효하지 않습니다.";
     @Autowired MockMvc mvc;
     @Autowired AccessTokenIssuer issuer;
@@ -340,7 +340,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @TestConfiguration(proxyBeanMethods = false)
     static class Probes {
         @Bean ProbeController authenticationProbeController() { return new ProbeController(); }
-        // Keep identity propagation separate from API-15's real registration mapping.
+        // Keep identity propagation separate from the real API-15/17 business mappings.
         @Bean
         @org.springframework.core.annotation.Order(0)
         @org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
@@ -348,8 +348,9 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
         org.springframework.security.web.SecurityFilterChain postProbeSecurity(
                 org.springframework.security.config.annotation.web.builders.HttpSecurity http,
                 AccessTokenVerifier verifier) throws Exception {
-            var path = org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
-                    .withDefaults().matcher("/api/__authentication_probe/post");
+            var patterns = org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher.withDefaults();
+            var path = new org.springframework.security.web.util.matcher.OrRequestMatcher(
+                    patterns.matcher("/api/__authentication_probe/post"), patterns.matcher("/api/__authentication_probe/get"));
             return com.popeye.auth.JwtHttpSecurity.build(http.securityMatcher(path), verifier, ORIGIN,
                     request -> false, path);
         }
@@ -358,7 +359,7 @@ class JwtHttpAuthenticationTests extends LoginContractSupport {
     @ApiController
     static class ProbeController {
         final AtomicInteger calls = new AtomicInteger();
-        @GetMapping({"/host/popups/{id}",
+        @GetMapping({"/__authentication_probe/get",
                 "/__authentication_probe/unclassified"})
         Map<String, Object> get(@AuthenticationPrincipal Object identity, Principal principal) {
             return identity(identity, principal);
