@@ -142,7 +142,7 @@ def plan(args):
                               'Reservation correctness is outside first-issuance scope'])
     sources = [ROOT / 'loadtest.py', ROOT / 'requirements.txt',
                *sorted((ROOT / 'lib').glob('*.py')), *sorted((ROOT / 'scenarios').glob('*.js'))]
-    value['source_hashes'] = {str(f.relative_to(ROOT)).replace('\\', '/'): hashlib.sha256(f.read_bytes()).hexdigest()
+    value['source_hashes'] = {str(f.relative_to(ROOT)).replace('\\', '/'): hashlib.sha256(f.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
                               for f in sources}
     value['plan_hash'] = fingerprint(value)
     write_json(output / 'manifest.json', value)
@@ -195,7 +195,7 @@ def observe(stop, output, p, process):
 def run(args):
     p = verify_plan(args.plan)
     for name, digest in p.get('source_hashes', {}).items():
-        if hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != digest:
+        if hashlib.sha256((ROOT / name).read_bytes().replace(b'\r\n', b'\n')).hexdigest() != digest:
             raise ValueError('Tool source differs from the common execution plan')
     if not 0 <= args.node_index < len(p['nodes']): raise ValueError('Invalid node index')
     if len(p['nodes']) > 1 and os.environ.get('LT_CLOCK_SYNC_VERIFIED') != '1':
