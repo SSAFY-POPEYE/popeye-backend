@@ -62,7 +62,7 @@ def prepare(args):
                         for i in range(first, min(first + 1000, args.count))]
                 cur.executemany("""INSERT INTO users(email,password_hash,name,birth_date,gender,phone)
                     VALUES(%s,%s,%s,'2000-01-01','UNDISCLOSED','01000000000')
-                    ON DUPLICATE KEY UPDATE email=VALUES(email)""", rows)
+                    ON DUPLICATE KEY UPDATE email=users.email""", rows)
         db.commit()
     users = []
     partial = Path(args.output).with_suffix('.partial.json')
@@ -355,14 +355,34 @@ def retire(args):
     r = redis_connection()
     if r.get('{popeye-queue}:generation') != p['generation']: raise ValueError('Generation changed; operator review required')
     root = '{popeye-queue}:' + p['generation'] + ':'; popup = p['popup_id']
+    # Refuse already protected rights before committing the DB hide. The Lua
+    # repeats these checks atomically to cover changes after this read-only check.
+    for ticket_id in r.smembers(root + 'active:' + popup):
+        raw = r.hget(root + 'tickets:' + popup, ticket_id)
+        if not raw: raise ValueError('Missing active ticket; inspect queue layout before retirement')
+        ticket = json.loads(raw)
+        if ticket.get('entryId') or ticket.get('pending'):
+            raise ValueError('Entered/pending ticket: operator review required before retirement')
+        if (ticket.get('id') != ticket_id or ticket.get('popup') != popup
+                or not r.sismember(root + 'active', popup + '|' + ticket_id)
+                or r.zscore(root + 'deadlines', popup + '|' + ticket_id) is None):
+            raise ValueError('Queue active/deadline key layout mismatch; retirement refused')
     # Only CALLED but never-entered rights may be retired by this issuance tool.
     script = """
+    if redis.call('GET', KEYS[6]) ~= ARGV[3] then
+      return redis.error_reply('Queue generation changed')
+    end
     local active = redis.call('SMEMBERS', KEYS[1])
     for _, id in ipairs(active) do
       local raw = redis.call('HGET', KEYS[2], id)
       if not raw then return redis.error_reply('Missing active ticket') end
       local t = cjson.decode(raw)
       if t.entryId or t.pending then return redis.error_reply('Entered/pending ticket: operator review required') end
+      if t.id ~= id or t.popup ~= ARGV[2]
+          or redis.call('SISMEMBER', KEYS[4], ARGV[2] .. '|' .. id) ~= 1
+          or not redis.call('ZSCORE', KEYS[5], ARGV[2] .. '|' .. id) then
+        return redis.error_reply('Queue active/deadline key layout mismatch')
+      end
     end
     redis.call('HSET', KEYS[3], 'endSec', ARGV[1], 'endNano', 0)
     for _, id in ipairs(active) do
@@ -380,9 +400,25 @@ def retire(args):
             cur.execute('SELECT COUNT(*) AS n FROM reservations WHERE popup_id=%s', (popup,))
             if cur.fetchone()['n']: raise ValueError('Never retire a fixture with reservations')
             cur.execute("UPDATE popups SET visibility='DISABLED' WHERE id=%s", (popup,))
-            r.eval(script, 5, root + 'active:' + popup, root + 'tickets:' + popup,
-                   root + 'meta:' + popup, root + 'active', root + 'deadlines', int(time.time()) - 1, popup)
         db.commit()
+    state_file = Path(args.directory) / 'retirement.json'
+    write_json(state_file, dict(popup_id=popup, phase='DATABASE_HIDDEN', at=dt.datetime.now(UTC).isoformat()))
+    try:
+        r.eval(script, 6, root + 'active:' + popup, root + 'tickets:' + popup,
+               root + 'meta:' + popup, root + 'active', root + 'deadlines', '{popeye-queue}:generation',
+               int(time.time()) - 1, popup, p['generation'])
+        if r.scard(root + 'active:' + popup) != 0:
+            raise ValueError('Popup active slots remain after retirement')
+        if any(r.sscan_iter(root + 'active', match=popup + '|*', count=500)):
+            raise ValueError('Global active membership remains after retirement')
+        if r.get('{popeye-queue}:generation') != p['generation']:
+            raise ValueError('Queue generation changed during retirement')
+    except Exception as error:
+        write_json(state_file, dict(popup_id=popup, phase='REDIS_VERIFICATION_FAILED',
+                                   error_type=type(error).__name__, at=dt.datetime.now(UTC).isoformat()))
+        raise ValueError('Fixture is hidden in MySQL, but Redis cleanup could not be verified; '
+                         'inspect the queue layout and retry retire for this run') from None
+    write_json(state_file, dict(popup_id=popup, phase='VERIFIED', at=dt.datetime.now(UTC).isoformat()))
     write_json(Path(args.directory) / 'retired.json', dict(popup_id=popup, at=dt.datetime.now(UTC).isoformat()))
     print('Retired only this audited fixture; tickets retained, no Redis reset or generation change')
 

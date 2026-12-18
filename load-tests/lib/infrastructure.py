@@ -1,8 +1,12 @@
 """Explicit test infrastructure connections; credentials never enter manifests."""
 import json
 import os
+import re
+import subprocess
+import tempfile
 import urllib.error
 import urllib.request
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -58,13 +62,50 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl): return None
 
 
+@lru_cache(maxsize=1)
+def _current_user_sid():
+    try:
+        output = subprocess.check_output(['whoami.exe', '/user', '/fo', 'csv', '/nh'],
+            stderr=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        matches = re.findall(rb'S-1-(?:[0-9]+-)*[0-9]+', output)
+        if len(matches) != 1: raise OSError('Cannot identify the current Windows user')
+        return matches[0].decode('ascii')
+    except (OSError, subprocess.CalledProcessError):
+        raise OSError('Cannot identify the Windows user; private data was not written') from None
+
+
+def _windows_private_file(path):
+    sid = _current_user_sid()
+    if not re.fullmatch(r'S-1-(?:[0-9]+-)*[0-9]+', sid):
+        raise OSError('Invalid Windows user SID; private data was not written')
+    try:
+        subprocess.run(['icacls.exe', str(path), '/inheritance:r', '/grant:r', '*' + sid + ':(F)'],
+                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except (OSError, subprocess.CalledProcessError):
+        raise OSError('Cannot restrict Windows file ACL; private data was not written') from None
+
+
+def _protect_private_file(path):
+    if os.name == 'nt': _windows_private_file(path)
+    else: os.chmod(path, 0o600)
+
+
 def write_json(path, value, private=False):
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + '.tmp')
-    with temporary.open('w', encoding='utf-8') as f:
-        if private: os.chmod(temporary, 0o600)
-        json.dump(value, f, ensure_ascii=False, indent=2)
-    temporary.replace(path)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                prefix='.' + path.name + '.', suffix='.tmp', delete=False) as f:
+            temporary = Path(f.name)
+            # Protect the new, empty file before writing any credential. The same-volume
+            # atomic rename retains its ACL, even when replacing an existing output.
+            if private: _protect_private_file(temporary)
+            json.dump(value, f, ensure_ascii=False, indent=2)
+        temporary.replace(path)
+    except BaseException:
+        if temporary is not None: temporary.unlink(missing_ok=True)
+        raise
 
 
 def read_json(path):
