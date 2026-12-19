@@ -1,5 +1,7 @@
 # 문맥 읽기 전용 트랜잭션 제거: 검증 준비
 
+> 아래는 테스트 준비 당시 기록이다. 구현 완료 후의 전체 회귀·SQL 실측·성능 측정 및 인계는 [검증 결과](queue-context-84-results.md)를 참고한다.
+
 - 요구사항: REQ-QUEUE-CONTEXT-002
 - 이슈: https://github.com/SSAFY-POPEYE/popeye-backend/issues/84
 - 브랜치: `perf/84-remove-context-transaction`

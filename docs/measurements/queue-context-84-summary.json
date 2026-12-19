@@ -1,0 +1,1505 @@
+{
+  "measured_at": "2026-12-19T13:53:22.291387+00:00",
+  "sql": [
+    {
+      "label": "before84",
+      "requests": 200,
+      "warmup": 100,
+      "success": 200,
+      "elapsed_seconds": 5.238,
+      "jar_sha256": "a45ba7b5a7c1850da0e85ddc25b52bbd5049a32d7350a888902da7a25fec1039",
+      "before": {
+        "Com_commit": 103,
+        "Com_select": 403,
+        "Com_set_option": 499
+      },
+      "after": {
+        "Com_commit": 303,
+        "Com_select": 1003,
+        "Com_set_option": 1299
+      },
+      "delta": {
+        "Com_commit": 200,
+        "Com_select": 600,
+        "Com_set_option": 800
+      },
+      "per_request": {
+        "Com_commit": 1.0,
+        "Com_select": 3.0,
+        "Com_set_option": 4.0
+      }
+    },
+    {
+      "label": "after83-member",
+      "requests": 200,
+      "warmup": 100,
+      "success": 200,
+      "elapsed_seconds": 5.341,
+      "jar_sha256": "7f589b2c03d5cefc44de594d8848526be1e2bd5852a8d1a2febf68028cf93793",
+      "before": {
+        "Com_commit": 406,
+        "Com_select": 1405,
+        "Com_set_option": 1791
+      },
+      "after": {
+        "Com_commit": 606,
+        "Com_select": 2005,
+        "Com_set_option": 2591
+      },
+      "delta": {
+        "Com_commit": 200,
+        "Com_select": 600,
+        "Com_set_option": 800
+      },
+      "per_request": {
+        "Com_commit": 1.0,
+        "Com_select": 3.0,
+        "Com_set_option": 4.0
+      }
+    },
+    {
+      "label": "after83-omitted",
+      "requests": 200,
+      "warmup": 100,
+      "success": 200,
+      "elapsed_seconds": 4.929,
+      "jar_sha256": "7f589b2c03d5cefc44de594d8848526be1e2bd5852a8d1a2febf68028cf93793",
+      "before": {
+        "Com_commit": 706,
+        "Com_select": 2205,
+        "Com_set_option": 2991
+      },
+      "after": {
+        "Com_commit": 906,
+        "Com_select": 2605,
+        "Com_set_option": 3791
+      },
+      "delta": {
+        "Com_commit": 200,
+        "Com_select": 400,
+        "Com_set_option": 800
+      },
+      "per_request": {
+        "Com_commit": 1.0,
+        "Com_select": 2.0,
+        "Com_set_option": 4.0
+      }
+    },
+    {
+      "label": "after84",
+      "requests": 200,
+      "warmup": 100,
+      "success": 200,
+      "elapsed_seconds": 4.77,
+      "jar_sha256": "6399903946fc619fa2c44b03116c4da5912d20fe3a103c0442cb7b47cb14c7e2",
+      "before": {
+        "Com_commit": 909,
+        "Com_select": 3006,
+        "Com_set_option": 3883
+      },
+      "after": {
+        "Com_commit": 909,
+        "Com_select": 3606,
+        "Com_set_option": 3883
+      },
+      "delta": {
+        "Com_commit": 0,
+        "Com_select": 600,
+        "Com_set_option": 0
+      },
+      "per_request": {
+        "Com_commit": 0.0,
+        "Com_select": 3.0,
+        "Com_set_option": 0.0
+      }
+    }
+  ],
+  "baseline": [
+    {
+      "run_id": "ls-p2u-4v-2000-104952",
+      "rate": 2000,
+      "duration": 10,
+      "verdict": {
+        "verdict": "PASS",
+        "expected": 20000,
+        "completed": 20000,
+        "succeeded": 20000,
+        "failed": 0,
+        "p99_ms": 18.0,
+        "p95_ms": 7.0,
+        "average_ms": 4.2824,
+        "max_ms": 37,
+        "load_issues": [],
+        "failures": [],
+        "audit_complete": true,
+        "lt01_achieved": false,
+        "scope": "LT-01 first issuance only; not reservation or instantaneous slot-limit proof",
+        "run_id": "ls-p2u-4v-2000-104952",
+        "dropped": 0,
+        "interrupted": 0,
+        "plan_hash": "9cd776d7ab2f5fd63b7001b11965a456c42c55ae69664db367d05d5f51373d06",
+        "nominal_start_ms": 1797645017388,
+        "first_actual_start_ms": 1797645017713,
+        "last_actual_start_ms": 1797645027693,
+        "start_buckets": {
+          "0": 2039,
+          "1": 2000,
+          "2": 2001,
+          "3": 1999,
+          "4": 2000,
+          "5": 2000,
+          "6": 2000,
+          "7": 2000,
+          "8": 2000,
+          "9": 1961
+        },
+        "failure_counts": {},
+        "observations": "See per-node observations.jsonl for collected/unavailable metrics; attach JVM/ALB/Nginx exports separately",
+        "limitations": [
+          "Instantaneous G/C violation proof not instrumented",
+          "Reservation correctness is outside first-issuance scope"
+        ]
+      },
+      "k6": {
+        "started": 20000,
+        "finished": 20000,
+        "success_rate": 1,
+        "dropped": 0,
+        "http_reqs": 20000,
+        "rps": 642.44,
+        "lt_avg": 4.28,
+        "lt_p95": 7,
+        "lt_p99": 18,
+        "lt_max": 37,
+        "http_p99": 17.97,
+        "connecting_p99": 0.51,
+        "vus_max": 1000,
+        "interrupted": 0
+      },
+      "resources": {
+        "queue": {
+          "cpu_pct_of_assigned": {
+            "avg": 27.42,
+            "peak": 35.58
+          },
+          "cpu_cores_used": {
+            "avg": 1.1,
+            "peak": 1.42
+          },
+          "rss_mib": {
+            "avg": 2841.64,
+            "peak": 2852.59
+          },
+          "threads": {
+            "avg": 236.0,
+            "peak": 236.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 2,
+            "max_ms": 6.612,
+            "total_ms": 12.9,
+            "heap_peak_mib": 2520
+          }
+        },
+        "core": {
+          "cpu_pct_of_assigned": {
+            "avg": 25.59,
+            "peak": 61.55
+          },
+          "cpu_cores_used": {
+            "avg": 1.02,
+            "peak": 2.46
+          },
+          "rss_mib": {
+            "avg": 2362.01,
+            "peak": 2836.23
+          },
+          "threads": {
+            "avg": 237.3,
+            "peak": 238.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 1,
+            "max_ms": 6.189,
+            "total_ms": 6.2,
+            "heap_peak_mib": 2514
+          }
+        },
+        "mysql": {
+          "cpu_pct_of_limit": {
+            "avg": 15.76,
+            "peak": 22.14
+          },
+          "cpu_cores_used": {
+            "avg": 0.63,
+            "peak": 0.89
+          },
+          "mem_mib": {
+            "avg": 664.46,
+            "peak": 664.8
+          },
+          "limit_cpus": 4,
+          "qps_peak": 16486,
+          "qps_avg": 15225,
+          "threads_running_peak": 4,
+          "threads_connected_peak": 41
+        },
+        "redis": {
+          "cpu_pct_of_limit": {
+            "avg": 5.62,
+            "peak": 7.61
+          },
+          "cpu_cores_used": {
+            "avg": 0.11,
+            "peak": 0.15
+          },
+          "mem_mib": {
+            "avg": 317.19,
+            "peak": 322.0
+          },
+          "limit_cpus": 2,
+          "ops_peak": 20032,
+          "used_memory_mib_peak": 308.9
+        },
+        "k6": {
+          "cpu_pct_of_ecores": {
+            "avg": 9.56,
+            "peak": 12.49
+          },
+          "rss_mib": {
+            "avg": 454.73,
+            "peak": 490.82
+          }
+        },
+        "host": {
+          "p_cores": {
+            "avg": 37.35,
+            "peak": 48.01
+          },
+          "e_cores": {
+            "avg": 36.41,
+            "peak": 45.94
+          },
+          "mem": {
+            "avg": 66.96,
+            "peak": 68.5
+          }
+        },
+        "tcp": {
+          "time_wait": {
+            "avg": 832.6,
+            "peak": 941.0
+          },
+          "core_established": {
+            "avg": 60.0,
+            "peak": 104.0
+          },
+          "core_time_wait": {
+            "avg": 675.8,
+            "peak": 782.0
+          }
+        }
+      },
+      "profile": "p2u-4v",
+      "tag": "",
+      "retire_ok": true,
+      "runner_exit": 0
+    },
+    {
+      "run_id": "ls-p2u-4v-4000-105109",
+      "rate": 4000,
+      "duration": 10,
+      "verdict": {
+        "verdict": "PASS",
+        "expected": 40000,
+        "completed": 40000,
+        "succeeded": 40000,
+        "failed": 0,
+        "p99_ms": 56.0,
+        "p95_ms": 24.0,
+        "average_ms": 8.159775,
+        "max_ms": 142,
+        "load_issues": [],
+        "failures": [],
+        "audit_complete": true,
+        "lt01_achieved": false,
+        "scope": "LT-01 first issuance only; not reservation or instantaneous slot-limit proof",
+        "run_id": "ls-p2u-4v-4000-105109",
+        "dropped": 0,
+        "interrupted": 0,
+        "plan_hash": "9c3281a8de4464bd1ca2ee02677b1efc7755d4e3aa2894906b89bb22ceda898a",
+        "nominal_start_ms": 1797645094590,
+        "first_actual_start_ms": 1797645095145,
+        "last_actual_start_ms": 1797645105105,
+        "start_buckets": {
+          "0": 4157,
+          "1": 4001,
+          "2": 3999,
+          "3": 4001,
+          "4": 3999,
+          "5": 4000,
+          "6": 4001,
+          "7": 3999,
+          "8": 4001,
+          "9": 3842
+        },
+        "failure_counts": {},
+        "observations": "See per-node observations.jsonl for collected/unavailable metrics; attach JVM/ALB/Nginx exports separately",
+        "limitations": [
+          "Instantaneous G/C violation proof not instrumented",
+          "Reservation correctness is outside first-issuance scope"
+        ]
+      },
+      "k6": {
+        "started": 40000,
+        "finished": 40000,
+        "success_rate": 1,
+        "dropped": 0,
+        "http_reqs": 40000,
+        "rps": 1416.69,
+        "lt_avg": 8.16,
+        "lt_p95": 24,
+        "lt_p99": 56,
+        "lt_max": 142,
+        "http_p99": 54.82,
+        "connecting_p99": 0.51,
+        "vus_max": 1500,
+        "interrupted": 0
+      },
+      "resources": {
+        "queue": {
+          "cpu_pct_of_assigned": {
+            "avg": 49.48,
+            "peak": 64.28
+          },
+          "cpu_cores_used": {
+            "avg": 1.98,
+            "peak": 2.57
+          },
+          "rss_mib": {
+            "avg": 2863.64,
+            "peak": 2864.72
+          },
+          "threads": {
+            "avg": 234.0,
+            "peak": 234.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 2,
+            "max_ms": 7.788,
+            "total_ms": 14.9,
+            "heap_peak_mib": 2520
+          }
+        },
+        "core": {
+          "cpu_pct_of_assigned": {
+            "avg": 35.71,
+            "peak": 47.0
+          },
+          "cpu_cores_used": {
+            "avg": 1.43,
+            "peak": 1.88
+          },
+          "rss_mib": {
+            "avg": 2840.55,
+            "peak": 2843.8
+          },
+          "threads": {
+            "avg": 235.9,
+            "peak": 236.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 1,
+            "max_ms": 4.323,
+            "total_ms": 4.3,
+            "heap_peak_mib": 2513
+          }
+        },
+        "mysql": {
+          "cpu_pct_of_limit": {
+            "avg": 32.56,
+            "peak": 43.69
+          },
+          "cpu_cores_used": {
+            "avg": 1.3,
+            "peak": 1.75
+          },
+          "mem_mib": {
+            "avg": 664.44,
+            "peak": 665.0
+          },
+          "limit_cpus": 4,
+          "qps_peak": 32354,
+          "qps_avg": 28570,
+          "threads_running_peak": 6,
+          "threads_connected_peak": 41
+        },
+        "redis": {
+          "cpu_pct_of_limit": {
+            "avg": 10.23,
+            "peak": 13.99
+          },
+          "cpu_cores_used": {
+            "avg": 0.2,
+            "peak": 0.28
+          },
+          "mem_mib": {
+            "avg": 342.06,
+            "peak": 352.6
+          },
+          "limit_cpus": 2,
+          "ops_peak": 40030,
+          "used_memory_mib_peak": 338.0
+        },
+        "k6": {
+          "cpu_pct_of_ecores": {
+            "avg": 17.11,
+            "peak": 24.38
+          },
+          "rss_mib": {
+            "avg": 682.86,
+            "peak": 742.12
+          }
+        },
+        "host": {
+          "p_cores": {
+            "avg": 54.74,
+            "peak": 67.49
+          },
+          "e_cores": {
+            "avg": 67.32,
+            "peak": 79.62
+          },
+          "mem": {
+            "avg": 69.41,
+            "peak": 69.7
+          }
+        },
+        "tcp": {
+          "time_wait": {
+            "avg": 997.4,
+            "peak": 1120.0
+          },
+          "core_established": {
+            "avg": 192.0,
+            "peak": 352.0
+          },
+          "core_time_wait": {
+            "avg": 851.4,
+            "peak": 977.0
+          }
+        }
+      },
+      "profile": "p2u-4v",
+      "tag": "",
+      "retire_ok": true,
+      "runner_exit": 0
+    },
+    {
+      "run_id": "ls-p2u-4v-6000-105149",
+      "rate": 6000,
+      "duration": 10,
+      "verdict": {
+        "verdict": "INVALID",
+        "expected": 60000,
+        "completed": 50635,
+        "succeeded": 50613,
+        "failed": 22,
+        "p99_ms": 892.0,
+        "p95_ms": 880.0,
+        "average_ms": 603.8662794143797,
+        "max_ms": 947,
+        "load_issues": [
+          "request_result_count_mismatch",
+          "started_count_mismatch",
+          "wrong_user_assignment",
+          "dropped_or_interrupted_iterations"
+        ],
+        "failures": [
+          "invalid_first_response",
+          "redis_audit_failed",
+          "node_0_k6_exit_99"
+        ],
+        "audit_complete": true,
+        "lt01_achieved": false,
+        "scope": "LT-01 first issuance only; not reservation or instantaneous slot-limit proof",
+        "run_id": "ls-p2u-4v-6000-105149",
+        "dropped": 9364,
+        "interrupted": 0,
+        "plan_hash": "6aee4c4cc212d349e6b775d5f95b99ced8225ad5fb19474921f42c99c1188b4b",
+        "nominal_start_ms": 1797645134632,
+        "first_actual_start_ms": 1797645135387,
+        "last_actual_start_ms": 1797645145364,
+        "start_buckets": {
+          "0": 5964,
+          "1": 5164,
+          "2": 4989,
+          "3": 5056,
+          "4": 5072,
+          "5": 5017,
+          "6": 5275,
+          "7": 4638,
+          "8": 4582,
+          "9": 4878
+        },
+        "failure_counts": {
+          "0:INVALID_RESPONSE:1212": 22
+        },
+        "observations": "See per-node observations.jsonl for collected/unavailable metrics; attach JVM/ALB/Nginx exports separately",
+        "limitations": [
+          "Instantaneous G/C violation proof not instrumented",
+          "Reservation correctness is outside first-issuance scope"
+        ]
+      },
+      "k6": {
+        "started": 50635,
+        "finished": 50635,
+        "success_rate": 1.0,
+        "dropped": 9364,
+        "http_reqs": 50635,
+        "rps": 1941.13,
+        "lt_avg": 603.6,
+        "lt_p95": 880,
+        "lt_p99": 892,
+        "lt_max": 947,
+        "http_p99": 891.94,
+        "connecting_p99": 0.67,
+        "vus_max": 4000,
+        "interrupted": 0
+      },
+      "resources": {
+        "queue": {
+          "cpu_pct_of_assigned": {
+            "avg": 59.14,
+            "peak": 78.05
+          },
+          "cpu_cores_used": {
+            "avg": 2.37,
+            "peak": 3.12
+          },
+          "rss_mib": {
+            "avg": 2885.73,
+            "peak": 2921.72
+          },
+          "threads": {
+            "avg": 234.1,
+            "peak": 235.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 3,
+            "max_ms": 13.0,
+            "total_ms": 35.4,
+            "heap_peak_mib": 2520
+          }
+        },
+        "core": {
+          "cpu_pct_of_assigned": {
+            "avg": 42.1,
+            "peak": 54.27
+          },
+          "cpu_cores_used": {
+            "avg": 1.68,
+            "peak": 2.17
+          },
+          "rss_mib": {
+            "avg": 2854.79,
+            "peak": 2867.96
+          },
+          "threads": {
+            "avg": 236.0,
+            "peak": 237.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 2,
+            "max_ms": 4.253,
+            "total_ms": 7.8,
+            "heap_peak_mib": 2514
+          }
+        },
+        "mysql": {
+          "cpu_pct_of_limit": {
+            "avg": 37.3,
+            "peak": 55.31
+          },
+          "cpu_cores_used": {
+            "avg": 1.49,
+            "peak": 2.21
+          },
+          "mem_mib": {
+            "avg": 664.98,
+            "peak": 665.2
+          },
+          "limit_cpus": 4,
+          "qps_peak": 39765,
+          "qps_avg": 32188,
+          "threads_running_peak": 10,
+          "threads_connected_peak": 41
+        },
+        "redis": {
+          "cpu_pct_of_limit": {
+            "avg": 11.01,
+            "peak": 16.84
+          },
+          "cpu_cores_used": {
+            "avg": 0.22,
+            "peak": 0.34
+          },
+          "mem_mib": {
+            "avg": 360.49,
+            "peak": 373.3
+          },
+          "limit_cpus": 2,
+          "ops_peak": 47640,
+          "used_memory_mib_peak": 360.5
+        },
+        "k6": {
+          "cpu_pct_of_ecores": {
+            "avg": 23.07,
+            "peak": 28.57
+          },
+          "rss_mib": {
+            "avg": 1098.25,
+            "peak": 1723.9
+          }
+        },
+        "host": {
+          "p_cores": {
+            "avg": 64.23,
+            "peak": 77.54
+          },
+          "e_cores": {
+            "avg": 73.43,
+            "peak": 88.66
+          },
+          "mem": {
+            "avg": 71.24,
+            "peak": 73.1
+          }
+        },
+        "tcp": {
+          "time_wait": {
+            "avg": 1203.8,
+            "peak": 1345.0
+          },
+          "core_established": {
+            "avg": 313.2,
+            "peak": 366.0
+          },
+          "core_time_wait": {
+            "avg": 1044.0,
+            "peak": 1184.0
+          }
+        }
+      },
+      "profile": "p2u-4v",
+      "tag": "",
+      "retire_ok": true,
+      "runner_exit": 99
+    }
+  ],
+  "after": [
+    {
+      "run_id": "ls-p2u-context84-2000-225054",
+      "rate": 2000,
+      "duration": 10,
+      "verdict": {
+        "verdict": "PASS",
+        "expected": 20000,
+        "completed": 20000,
+        "succeeded": 20000,
+        "failed": 0,
+        "p99_ms": 11.0,
+        "p95_ms": 4.0,
+        "average_ms": 2.54325,
+        "max_ms": 55,
+        "load_issues": [],
+        "failures": [],
+        "audit_complete": true,
+        "lt01_achieved": false,
+        "scope": "LT-01 first issuance only; not reservation or instantaneous slot-limit proof",
+        "run_id": "ls-p2u-context84-2000-225054",
+        "dropped": 0,
+        "interrupted": 0,
+        "plan_hash": "d3cc92f87d8194cc8598297e51f7d734d04b3b68d7045c5d7a6485cee1f58a4e",
+        "nominal_start_ms": 1797688279244,
+        "first_actual_start_ms": 1797688279556,
+        "last_actual_start_ms": 1797688289526,
+        "start_buckets": {
+          "0": 2059,
+          "1": 2000,
+          "2": 1999,
+          "3": 2001,
+          "4": 2000,
+          "5": 1999,
+          "6": 2001,
+          "7": 2000,
+          "8": 2000,
+          "9": 1941
+        },
+        "failure_counts": {},
+        "observations": "See per-node observations.jsonl for collected/unavailable metrics; attach JVM/ALB/Nginx exports separately",
+        "limitations": [
+          "Instantaneous G/C violation proof not instrumented",
+          "Reservation correctness is outside first-issuance scope"
+        ]
+      },
+      "k6": {
+        "started": 20000,
+        "finished": 20000,
+        "success_rate": 1,
+        "dropped": 0,
+        "http_reqs": 20000,
+        "rps": 642.23,
+        "lt_avg": 2.54,
+        "lt_p95": 4,
+        "lt_p99": 11,
+        "lt_max": 55,
+        "http_p99": 10.94,
+        "connecting_p99": 0.51,
+        "vus_max": 1000,
+        "interrupted": 0
+      },
+      "resources": {
+        "queue": {
+          "cpu_pct_of_assigned": {
+            "avg": 29.72,
+            "peak": 37.12
+          },
+          "cpu_cores_used": {
+            "avg": 1.19,
+            "peak": 1.49
+          },
+          "rss_mib": {
+            "avg": 2693.25,
+            "peak": 2846.61
+          },
+          "threads": {
+            "avg": 236.1,
+            "peak": 237.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 1,
+            "max_ms": 6.637,
+            "total_ms": 6.6,
+            "heap_peak_mib": 2522
+          }
+        },
+        "core": {
+          "cpu_pct_of_assigned": {
+            "avg": 20.79,
+            "peak": 43.58
+          },
+          "cpu_cores_used": {
+            "avg": 0.83,
+            "peak": 1.74
+          },
+          "rss_mib": {
+            "avg": 2107.12,
+            "peak": 2755.54
+          },
+          "threads": {
+            "avg": 188.5,
+            "peak": 189.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 0,
+            "max_ms": 0,
+            "total_ms": 0,
+            "heap_peak_mib": null
+          }
+        },
+        "mysql": {
+          "cpu_pct_of_limit": {
+            "avg": 9.32,
+            "peak": 13.06
+          },
+          "cpu_cores_used": {
+            "avg": 0.37,
+            "peak": 0.52
+          },
+          "mem_mib": {
+            "avg": 607.32,
+            "peak": 607.8
+          },
+          "limit_cpus": 4,
+          "qps_peak": 6092,
+          "qps_avg": 5642,
+          "threads_running_peak": 3,
+          "threads_connected_peak": 41
+        },
+        "redis": {
+          "cpu_pct_of_limit": {
+            "avg": 5.94,
+            "peak": 8.25
+          },
+          "cpu_cores_used": {
+            "avg": 0.12,
+            "peak": 0.17
+          },
+          "mem_mib": {
+            "avg": 19.94,
+            "peak": 24.92
+          },
+          "limit_cpus": 2,
+          "ops_peak": 20042,
+          "used_memory_mib_peak": 18.9
+        },
+        "k6": {
+          "cpu_pct_of_ecores": {
+            "avg": 8.88,
+            "peak": 10.51
+          },
+          "rss_mib": {
+            "avg": 455.31,
+            "peak": 483.34
+          }
+        },
+        "host": {
+          "p_cores": {
+            "avg": 35.92,
+            "peak": 45.02
+          },
+          "e_cores": {
+            "avg": 19.44,
+            "peak": 26.21
+          },
+          "mem": {
+            "avg": 83.74,
+            "peak": 86.1
+          }
+        },
+        "tcp": {
+          "time_wait": {
+            "avg": 614.2,
+            "peak": 694.0
+          },
+          "core_established": {
+            "avg": 39.8,
+            "peak": 128.0
+          },
+          "core_time_wait": {
+            "avg": 447.4,
+            "peak": 523.0
+          }
+        }
+      },
+      "profile": "p2u-context84",
+      "tag": "",
+      "retire_ok": true,
+      "runner_exit": 0
+    },
+    {
+      "run_id": "ls-p2u-context84-4000-225132",
+      "rate": 4000,
+      "duration": 10,
+      "verdict": {
+        "verdict": "PASS",
+        "expected": 40000,
+        "completed": 40000,
+        "succeeded": 40000,
+        "failed": 0,
+        "p99_ms": 20.0,
+        "p95_ms": 5.0,
+        "average_ms": 3.330375,
+        "max_ms": 44,
+        "load_issues": [],
+        "failures": [],
+        "audit_complete": true,
+        "lt01_achieved": false,
+        "scope": "LT-01 first issuance only; not reservation or instantaneous slot-limit proof",
+        "run_id": "ls-p2u-context84-4000-225132",
+        "dropped": 0,
+        "interrupted": 0,
+        "plan_hash": "7880ba1bc659b6c8567184ea0cc097dc5696741bd9d3f02891fe416d7309ce5b",
+        "nominal_start_ms": 1797688317373,
+        "first_actual_start_ms": 1797688317926,
+        "last_actual_start_ms": 1797688327902,
+        "start_buckets": {
+          "0": 4092,
+          "1": 4001,
+          "2": 4000,
+          "3": 4000,
+          "4": 4001,
+          "5": 3998,
+          "6": 4000,
+          "7": 4001,
+          "8": 4000,
+          "9": 3907
+        },
+        "failure_counts": {},
+        "observations": "See per-node observations.jsonl for collected/unavailable metrics; attach JVM/ALB/Nginx exports separately",
+        "limitations": [
+          "Instantaneous G/C violation proof not instrumented",
+          "Reservation correctness is outside first-issuance scope"
+        ]
+      },
+      "k6": {
+        "started": 40000,
+        "finished": 40000,
+        "success_rate": 1,
+        "dropped": 0,
+        "http_reqs": 40000,
+        "rps": 1412.2,
+        "lt_avg": 3.33,
+        "lt_p95": 5,
+        "lt_p99": 20,
+        "lt_max": 44,
+        "http_p99": 19.38,
+        "connecting_p99": 0.51,
+        "vus_max": 1500,
+        "interrupted": 0
+      },
+      "resources": {
+        "queue": {
+          "cpu_pct_of_assigned": {
+            "avg": 53.01,
+            "peak": 62.9
+          },
+          "cpu_cores_used": {
+            "avg": 2.12,
+            "peak": 2.52
+          },
+          "rss_mib": {
+            "avg": 2858.37,
+            "peak": 2865.36
+          },
+          "threads": {
+            "avg": 236.0,
+            "peak": 236.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 3,
+            "max_ms": 9.501,
+            "total_ms": 23.8,
+            "heap_peak_mib": 2522
+          }
+        },
+        "core": {
+          "cpu_pct_of_assigned": {
+            "avg": 27.96,
+            "peak": 42.67
+          },
+          "cpu_cores_used": {
+            "avg": 1.12,
+            "peak": 1.71
+          },
+          "rss_mib": {
+            "avg": 2817.83,
+            "peak": 2822.29
+          },
+          "threads": {
+            "avg": 188.9,
+            "peak": 189.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 2,
+            "max_ms": 4.683,
+            "total_ms": 6.8,
+            "heap_peak_mib": 2505
+          }
+        },
+        "mysql": {
+          "cpu_pct_of_limit": {
+            "avg": 20.07,
+            "peak": 25.63
+          },
+          "cpu_cores_used": {
+            "avg": 0.8,
+            "peak": 1.03
+          },
+          "mem_mib": {
+            "avg": 607.91,
+            "peak": 608.2
+          },
+          "limit_cpus": 4,
+          "qps_peak": 12276,
+          "qps_avg": 10704,
+          "threads_running_peak": 5,
+          "threads_connected_peak": 41
+        },
+        "redis": {
+          "cpu_pct_of_limit": {
+            "avg": 11.73,
+            "peak": 14.96
+          },
+          "cpu_cores_used": {
+            "avg": 0.23,
+            "peak": 0.3
+          },
+          "mem_mib": {
+            "avg": 32.85,
+            "peak": 41.64
+          },
+          "limit_cpus": 2,
+          "ops_peak": 40069,
+          "used_memory_mib_peak": 35.7
+        },
+        "k6": {
+          "cpu_pct_of_ecores": {
+            "avg": 16.67,
+            "peak": 24.22
+          },
+          "rss_mib": {
+            "avg": 692.08,
+            "peak": 752.99
+          }
+        },
+        "host": {
+          "p_cores": {
+            "avg": 50.21,
+            "peak": 59.29
+          },
+          "e_cores": {
+            "avg": 46.33,
+            "peak": 58.73
+          },
+          "mem": {
+            "avg": 87.2,
+            "peak": 87.5
+          }
+        },
+        "tcp": {
+          "time_wait": {
+            "avg": 830.0,
+            "peak": 1001.0
+          },
+          "core_established": {
+            "avg": 28.0,
+            "peak": 38.0
+          },
+          "core_time_wait": {
+            "avg": 649.0,
+            "peak": 821.0
+          }
+        }
+      },
+      "profile": "p2u-context84",
+      "tag": "",
+      "retire_ok": true,
+      "runner_exit": 0
+    },
+    {
+      "run_id": "ls-p2u-context84-6000-225212",
+      "rate": 6000,
+      "duration": 10,
+      "verdict": {
+        "verdict": "INVALID",
+        "expected": 60000,
+        "completed": 54643,
+        "succeeded": 54643,
+        "failed": 0,
+        "p99_ms": 782.0,
+        "p95_ms": 764.0,
+        "average_ms": 482.72816280218876,
+        "max_ms": 790,
+        "load_issues": [
+          "request_result_count_mismatch",
+          "started_count_mismatch",
+          "wrong_user_assignment",
+          "dropped_or_interrupted_iterations"
+        ],
+        "failures": [
+          "redis_audit_failed",
+          "node_0_k6_exit_99"
+        ],
+        "audit_complete": true,
+        "lt01_achieved": false,
+        "scope": "LT-01 first issuance only; not reservation or instantaneous slot-limit proof",
+        "run_id": "ls-p2u-context84-6000-225212",
+        "dropped": 5356,
+        "interrupted": 0,
+        "plan_hash": "aa7b79adb36df8a8120f5988a557b167bba809104082138d381d641b8189c7b5",
+        "nominal_start_ms": 1797688357659,
+        "first_actual_start_ms": 1797688358417,
+        "last_actual_start_ms": 1797688368391,
+        "start_buckets": {
+          "0": 6152,
+          "1": 5914,
+          "2": 5309,
+          "3": 5538,
+          "4": 5218,
+          "5": 5128,
+          "6": 5421,
+          "7": 5465,
+          "8": 5303,
+          "9": 5195
+        },
+        "failure_counts": {},
+        "observations": "See per-node observations.jsonl for collected/unavailable metrics; attach JVM/ALB/Nginx exports separately",
+        "limitations": [
+          "Instantaneous G/C violation proof not instrumented",
+          "Reservation correctness is outside first-issuance scope"
+        ]
+      },
+      "k6": {
+        "started": 54643,
+        "finished": 54643,
+        "success_rate": 1,
+        "dropped": 5356,
+        "http_reqs": 54643,
+        "rps": 2100.64,
+        "lt_avg": 482.73,
+        "lt_p95": 764,
+        "lt_p99": 782,
+        "lt_max": 790,
+        "http_p99": 782.07,
+        "connecting_p99": 0.54,
+        "vus_max": 4000,
+        "interrupted": 0
+      },
+      "resources": {
+        "queue": {
+          "cpu_pct_of_assigned": {
+            "avg": 67.13,
+            "peak": 83.05
+          },
+          "cpu_cores_used": {
+            "avg": 2.69,
+            "peak": 3.32
+          },
+          "rss_mib": {
+            "avg": 2874.86,
+            "peak": 2897.59
+          },
+          "threads": {
+            "avg": 234.0,
+            "peak": 234.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 3,
+            "max_ms": 13.628,
+            "total_ms": 34.1,
+            "heap_peak_mib": 2522
+          }
+        },
+        "core": {
+          "cpu_pct_of_assigned": {
+            "avg": 32.56,
+            "peak": 41.58
+          },
+          "cpu_cores_used": {
+            "avg": 1.3,
+            "peak": 1.66
+          },
+          "rss_mib": {
+            "avg": 2823.64,
+            "peak": 2824.37
+          },
+          "threads": {
+            "avg": 186.9,
+            "peak": 187.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 1,
+            "max_ms": 2.336,
+            "total_ms": 2.3,
+            "heap_peak_mib": 2504
+          }
+        },
+        "mysql": {
+          "cpu_pct_of_limit": {
+            "avg": 24.34,
+            "peak": 34.47
+          },
+          "cpu_cores_used": {
+            "avg": 0.97,
+            "peak": 1.38
+          },
+          "mem_mib": {
+            "avg": 607.99,
+            "peak": 608.4
+          },
+          "limit_cpus": 4,
+          "qps_peak": 16257,
+          "qps_avg": 13133,
+          "threads_running_peak": 4,
+          "threads_connected_peak": 41
+        },
+        "redis": {
+          "cpu_pct_of_limit": {
+            "avg": 13.34,
+            "peak": 19.29
+          },
+          "cpu_cores_used": {
+            "avg": 0.27,
+            "peak": 0.39
+          },
+          "mem_mib": {
+            "avg": 51.51,
+            "peak": 63.29
+          },
+          "limit_cpus": 2,
+          "ops_peak": 52034,
+          "used_memory_mib_peak": 59.5
+        },
+        "k6": {
+          "cpu_pct_of_ecores": {
+            "avg": 25.86,
+            "peak": 32.58
+          },
+          "rss_mib": {
+            "avg": 1041.06,
+            "peak": 1681.68
+          }
+        },
+        "host": {
+          "p_cores": {
+            "avg": 62.96,
+            "peak": 73.41
+          },
+          "e_cores": {
+            "avg": 67.85,
+            "peak": 80.3
+          },
+          "mem": {
+            "avg": 88.67,
+            "peak": 90.4
+          }
+        },
+        "tcp": {
+          "time_wait": {
+            "avg": 1103.6,
+            "peak": 1349.0
+          },
+          "core_established": {
+            "avg": 28.4,
+            "peak": 34.0
+          },
+          "core_time_wait": {
+            "avg": 921.8,
+            "peak": 1165.0
+          }
+        }
+      },
+      "profile": "p2u-context84",
+      "tag": "",
+      "retire_ok": true,
+      "runner_exit": 99
+    }
+  ],
+  "warmup": [
+    {
+      "run_id": "ls-p2u-context84-1000w-225005",
+      "rate": 1000,
+      "duration": 20,
+      "verdict": {
+        "verdict": "INVALID",
+        "expected": 20000,
+        "completed": 19544,
+        "succeeded": 19544,
+        "failed": 0,
+        "p99_ms": 1425.5699999999997,
+        "p95_ms": 921.0,
+        "average_ms": 151.85381702824395,
+        "max_ms": 1699,
+        "load_issues": [
+          "request_result_count_mismatch",
+          "started_count_mismatch",
+          "wrong_user_assignment",
+          "dropped_or_interrupted_iterations"
+        ],
+        "failures": [
+          "latency_p99_not_below_1000ms",
+          "redis_audit_failed",
+          "node_0_k6_exit_99"
+        ],
+        "audit_complete": true,
+        "lt01_achieved": false,
+        "scope": "LT-01 first issuance only; not reservation or instantaneous slot-limit proof",
+        "run_id": "ls-p2u-context84-1000w-225005",
+        "dropped": 457,
+        "interrupted": 0,
+        "plan_hash": "17ab46e086935d51b44c85cbb8a52d9b9095a1670802cf2e11ccb1eb3c0cd0be",
+        "nominal_start_ms": 1797688231188,
+        "first_actual_start_ms": 1797688231457,
+        "last_actual_start_ms": 1797688251446,
+        "start_buckets": {
+          "0": 827,
+          "1": 754,
+          "2": 973,
+          "3": 1000,
+          "4": 1000,
+          "5": 1000,
+          "6": 1000,
+          "7": 1000,
+          "8": 1000,
+          "9": 1000,
+          "10": 999,
+          "11": 1001,
+          "12": 1000,
+          "13": 999,
+          "14": 1001,
+          "15": 1000,
+          "16": 1000,
+          "17": 1000,
+          "18": 1000,
+          "19": 990
+        },
+        "failure_counts": {},
+        "observations": "See per-node observations.jsonl for collected/unavailable metrics; attach JVM/ALB/Nginx exports separately",
+        "limitations": [
+          "Instantaneous G/C violation proof not instrumented",
+          "Reservation correctness is outside first-issuance scope"
+        ]
+      },
+      "k6": {
+        "started": 19544,
+        "finished": 19544,
+        "success_rate": 1,
+        "dropped": 457,
+        "http_reqs": 19544,
+        "rps": 478.73,
+        "lt_avg": 151.85,
+        "lt_p95": 921,
+        "lt_p99": 1425.57,
+        "lt_max": 1699,
+        "http_p99": 1424.7,
+        "connecting_p99": 0.52,
+        "vus_max": 910,
+        "interrupted": 0
+      },
+      "resources": {
+        "queue": {
+          "cpu_pct_of_assigned": {
+            "avg": 45.41,
+            "peak": 96.9
+          },
+          "cpu_cores_used": {
+            "avg": 1.82,
+            "peak": 3.88
+          },
+          "rss_mib": {
+            "avg": 1072.9,
+            "peak": 1787.42
+          },
+          "threads": {
+            "avg": 239.63,
+            "peak": 240.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 5,
+            "max_ms": 17.524,
+            "total_ms": 41.9,
+            "heap_peak_mib": 932
+          }
+        },
+        "core": {
+          "cpu_pct_of_assigned": {
+            "avg": 25.85,
+            "peak": 75.0
+          },
+          "cpu_cores_used": {
+            "avg": 1.03,
+            "peak": 3.0
+          },
+          "rss_mib": {
+            "avg": 797.82,
+            "peak": 1308.56
+          },
+          "threads": {
+            "avg": 192.58,
+            "peak": 194.0
+          },
+          "vcpus": 4,
+          "gc": {
+            "count": 3,
+            "max_ms": 16.507,
+            "total_ms": 28.2,
+            "heap_peak_mib": 270
+          }
+        },
+        "mysql": {
+          "cpu_pct_of_limit": {
+            "avg": 5.94,
+            "peak": 9.78
+          },
+          "cpu_cores_used": {
+            "avg": 0.24,
+            "peak": 0.39
+          },
+          "mem_mib": {
+            "avg": 605.07,
+            "peak": 607.7
+          },
+          "limit_cpus": 4,
+          "qps_peak": 4072,
+          "qps_avg": 2870,
+          "threads_running_peak": 3,
+          "threads_connected_peak": 41
+        },
+        "redis": {
+          "cpu_pct_of_limit": {
+            "avg": 3.89,
+            "peak": 6.61
+          },
+          "cpu_cores_used": {
+            "avg": 0.08,
+            "peak": 0.13
+          },
+          "mem_mib": {
+            "avg": 11.38,
+            "peak": 15.19
+          },
+          "limit_cpus": 2,
+          "ops_peak": 14824,
+          "used_memory_mib_peak": 9.9
+        },
+        "k6": {
+          "cpu_pct_of_ecores": {
+            "avg": 5.29,
+            "peak": 9.83
+          },
+          "rss_mib": {
+            "avg": 423.54,
+            "peak": 453.97
+          }
+        },
+        "host": {
+          "p_cores": {
+            "avg": 38.7,
+            "peak": 64.22
+          },
+          "e_cores": {
+            "avg": 19.9,
+            "peak": 41.57
+          },
+          "mem": {
+            "avg": 74.75,
+            "peak": 78.4
+          }
+        },
+        "tcp": {
+          "time_wait": {
+            "avg": 502.9,
+            "peak": 582.0
+          },
+          "core_established": {
+            "avg": 216.8,
+            "peak": 400.0
+          },
+          "core_time_wait": {
+            "avg": 348.3,
+            "peak": 424.0
+          }
+        }
+      },
+      "profile": "p2u-context84",
+      "tag": "w",
+      "retire_ok": true,
+      "runner_exit": 99
+    }
+  ]
+}
