@@ -29,6 +29,9 @@ public class CoreQueueClient {
     public JsonNode context(long member, long popup) {
         return get("/internal/queue/context?memberId=" + member + "&popupId=" + popup);
     }
+    public JsonNode context(long popup) {
+        return get("/internal/queue/context?popupId=" + popup);
+    }
     public JsonNode control() { return get("/internal/queue/control"); }
     public JsonNode post(String operation, Object body) {
         if (!configured) throw QueueFailure.busy();

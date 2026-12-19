@@ -66,7 +66,7 @@ public class QueueService {
 
     public Reply snapshot(long popup) {
         Instant now = clock.instant();
-        var context = context(0, popup, now);
+        var context = context(popup, now);
         Instant opens = Instant.parse(context.path("popup").path("opensAt").asString());
         Instant ends = Instant.parse(context.path("popup").path("endsAt").asString());
         var result = execute(context, "snapshot", 0, popup, now, Map.of("openSec", opens.getEpochSecond(),
@@ -89,7 +89,7 @@ public class QueueService {
 
     public Reply start(long member, long popup, String token) {
         Instant now = clock.instant();
-        var context = context(member, popup, now);
+        var context = context(popup, now);
         var result = execute(context, "start", member, popup, now, Map.of("token", token == null ? "" : token));
         var entry = entry(result.path("ticket"), popup, now);
         return new Reply("ENTRY_STARTED", new Started(entry.entryId(), entry.startedAt(), entry.expiresAt(),
@@ -101,7 +101,7 @@ public class QueueService {
 
     EntryAccess verify(long member, long popup, String token) {
         Instant observedAt = clock.instant();
-        var context = context(member, popup, observedAt);
+        var context = context(popup, observedAt);
         var ticket = execute(context, "verify", member, popup, observedAt,
                 Map.of("token", token == null ? "" : token)).path("ticket");
         var expires = ticket.has("expireSec") ? instant(ticket, "expireSec", "startNano") : null;
@@ -109,7 +109,7 @@ public class QueueService {
     }
 
     ReservationClaim begin(long member, long popup, String token, String requestKey, Instant receivedAt) {
-        var context = context(member, popup, receivedAt);
+        var context = context(popup, receivedAt);
         var result = execute(context, "begin", member, popup, receivedAt,
                 Map.of("token", token == null ? "" : token, "requestKey", requestKey, "claimId", UUID.randomUUID().toString()));
         Map<String, Object> body = new LinkedHashMap<>();
@@ -124,7 +124,14 @@ public class QueueService {
     }
 
     private JsonNode context(long member, long popup, Instant now) {
-        var context = core.context(member, popup);
+        return validateContext(core.context(member, popup), now);
+    }
+
+    private JsonNode context(long popup, Instant now) {
+        return validateContext(core.context(popup), now);
+    }
+
+    private JsonNode validateContext(JsonNode context, Instant now) {
         var source = context.path("popup");
         if (source.isNull() || source.isMissingNode() || !source.path("visible").asBoolean()
                 || !now.isBefore(Instant.parse(source.path("endsAt").asString()))) throw new QueueFailure(404, "POPUP_NOT_FOUND");
