@@ -69,6 +69,10 @@ API-08 data는 `popupId`, `currentEntryNumber`, `observedAt` 세 키다. 아직 
 
 queue-app은 MySQL에 직접 접속하지 않는다. core-app의 서비스 전용 API로 팝업 공개·운영 정보, 확정 예약, 회차 제어와 처리 중 예약 기록을 조회한다. 상태·순서는 Redis가 기준이며 확정 예약은 MySQL이 기준이다.
 
+`GET /internal/queue/context`는 필수 `popupId`와 선택 `memberId`를 받는다. `memberId`가 없으면 control·popup만 조회하고 `reservation`을 명시적인 null로 반환한다. 이 null은 예약 여부를 조회하지 않았다는 뜻이며 예약이 없음을 보장하지 않는다. queue-app의 me·번호표 발급·entry는 회원 ID를 전달해 예약 우선 처리를 유지한다. 공개 현황·start·내부 verify·begin은 회원 없이 문맥을 한 번 요청하되 Redis 권한 검증에는 원래 회원 ID를 사용한다. begin의 예약 중복·멱등성 판단은 기존과 같이 core의 호출 전 조회·회원 잠금 후 재확인·DB UNIQUE 제약이 담당한다.
+
+선택 인자를 지원하는 core-app을 먼저 배포한 뒤 queue-app을 배포한다. 예전 queue-app의 회원 포함 요청은 계속 지원한다. 되돌릴 때는 queue-app을 먼저 되돌린다. 새 queue-app을 예전 core-app과 연결하면 인자 누락 400이 queue의 503 SERVICE_BUSY로 처리될 수 있다.
+
 V10 마이그레이션의 `queue_control`은 회차와 중단 상태, `queue_reservation_claims`는 최초 접수와 처리 중 상태를 Redis 외부에 보관한다. 처음 설치한 회차는 중단 상태다. Redis 연결 실패·회차 마커 유실·core 확인 불가를 빈 대기열이나 NOT_QUEUED로 대체하지 않고 503 SERVICE_BUSY로 처리한다. 503에는 Retry-After: 1을 반환한다.
 
 입장 토큰은 32바이트 난수의 URL-safe 문자열이며 Redis의 회원·팝업·표·입장·회차에 묶인다. 이전 회차 토큰과 지연 완료 요청은 새 회차 슬롯을 변경하지 않는다. 번호표·입장 ID는 UUID다.

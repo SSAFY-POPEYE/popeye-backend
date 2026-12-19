@@ -32,7 +32,7 @@ public class QueueControlRepository {
     }
 
     @Transactional(readOnly = true)
-    public Context context(long memberId, long popupId) {
+    public Context context(Long memberId, long popupId) {
         var popup = jdbc.sql("""
                 SELECT id, UNIX_TIMESTAMP(booking_opens_at) AS opens_epoch, operation_ends_at, visibility
                 FROM popups WHERE id=:id
@@ -40,7 +40,7 @@ public class QueueControlRepository {
                         epoch(row.getBigDecimal("opens_epoch")),
                         row.getObject("operation_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         "ENABLED".equals(row.getString("visibility")))).optional().orElse(null);
-        return new Context(control(), popup, reservation(memberId, popupId));
+        return new Context(control(), popup, memberId == null ? null : reservation(memberId, popupId));
     }
 
     public Reservation reservation(long memberId, long popupId) {

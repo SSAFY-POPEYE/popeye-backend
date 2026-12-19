@@ -193,6 +193,33 @@ class ReservationQueueIntegrationTests extends QueueWorkflowSupport {
 
     private record Attempt(long member, String token, HttpResponse<String> response) {}
 
+    @Test
+    void completedTicketBeginReplaysOriginalClaimAndBookingNeverDuplicates() throws Exception {
+        // Given: a real booking has committed and its queue completion notification has been delivered.
+        var entry = ready(member);
+        String token = entry.path("entryToken").asString();
+        success(start(member, popup, token), 200, "ENTRY_STARTED");
+        String key = UUID.randomUUID().toString();
+        var first = expect(book(member, token, key, slot), 201, "RESERVATION_CONFIRMED");
+        assertEquals(1, claims(member, "COMMITTED"));
+        String originalClaim;
+        try (var connection = servers().connection(); var query = connection.prepareStatement(
+                "SELECT claim_id FROM queue_reservation_claims WHERE member_id=? AND request_key=? AND status='COMMITTED'")) {
+            query.setLong(1, member); query.setString(2, key);
+            try (var rows = query.executeQuery()) { assertTrue(rows.next()); originalClaim = rows.getString(1); }
+        }
+        // When: begin must replay its original claim even though the ticket is now COMPLETED.
+        CLOCK.set(NOW.plusSeconds(301));
+        assertEquals(originalClaim, invoke("queueReservationLifecycle", "beginReservation", member, popup, token, key, CLOCK.instant()));
+        var replay = expect(book(member, token, key, slot), 200, "RESERVATION_CONFIRMED");
+        var anotherKey = expect(book(member, token, UUID.randomUUID().toString(), slot), 200, "RESERVATION_CONFIRMED");
+        // Then: replay and a new request for an already reserved popup keep the original reservation and inventory.
+        assertEquals(first, replay); assertEquals(first, anotherKey);
+        assertEquals(1, scalar("SELECT COUNT(*) FROM reservations WHERE user_id=? AND popup_id=?", member, popup));
+        assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
+        assertEquals(1, claims(member, "COMMITTED")); assertEquals(0, claims(member, "PENDING"));
+    }
+
     private long claims(long user, String status) throws Exception {
         return scalar("SELECT COUNT(*) FROM queue_reservation_claims WHERE member_id=? AND status=?", user, status);
     }

@@ -22,7 +22,7 @@ public class QueueInternalController {
                              String reservationId, String failedClaimId) {}
 
     @GetMapping("/control") QueueControlRepository.Control control() { return control.control(); }
-    @GetMapping("/context") QueueControlRepository.Context context(@RequestParam long memberId, @RequestParam long popupId) {
+    @GetMapping("/context") QueueControlRepository.Context context(@RequestParam(required = false) Long memberId, @RequestParam long popupId) {
         return control.context(memberId, popupId);
     }
     @PostMapping("/pause") void pause(@RequestBody Generation body) { control.pause(body.generation()); }
