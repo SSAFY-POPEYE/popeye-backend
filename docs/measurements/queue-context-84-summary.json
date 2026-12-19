@@ -1,0 +1,22 @@
+{
+  "artifact_type": "measurement-index",
+  "measured_at": "2026-12-19T13:53:22.291387+00:00",
+  "raw_result_url": "https://github.com/SSAFY-POPEYE/popeye-backend/pull/86",
+  "raw_result_section": "측정 원본 JSON",
+  "raw_result_sha256": "023dce17026980a8e157fb85289ad531802e57af874859bd75aa0741723e1f05",
+  "run_ids": {
+    "baseline": [
+      "ls-p2u-4v-2000-104952",
+      "ls-p2u-4v-4000-105109",
+      "ls-p2u-4v-6000-105149"
+    ],
+    "after": [
+      "ls-p2u-context84-2000-225054",
+      "ls-p2u-context84-4000-225132",
+      "ls-p2u-context84-6000-225212"
+    ],
+    "warmup": [
+      "ls-p2u-context84-1000w-225005"
+    ]
+  }
+}

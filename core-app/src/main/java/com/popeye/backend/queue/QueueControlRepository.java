@@ -31,7 +31,6 @@ public class QueueControlRepository {
                 .query((row, index) -> new Control(row.getString(1), row.getBoolean(2))).single();
     }
 
-    @Transactional(readOnly = true)
     public Context context(Long memberId, long popupId) {
         var popup = jdbc.sql("""
                 SELECT id, UNIX_TIMESTAMP(booking_opens_at) AS opens_epoch, operation_ends_at, visibility
