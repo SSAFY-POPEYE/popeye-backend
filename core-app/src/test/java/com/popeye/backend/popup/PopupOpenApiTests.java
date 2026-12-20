@@ -68,7 +68,12 @@ class PopupOpenApiTests {
     void exposesApiGroupsInSwaggerUi() throws Exception {
         mvc.perform(get("/v3/api-docs/swagger-config"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.urls[*].name").value(containsInAnyOrder("auth", "popup", "reservation", "common")));
+                .andExpect(jsonPath("$.urls[*].name").value(containsInAnyOrder("auth", "popup", "reservation", "common", "admin")));
+
+        mvc.perform(get("/v3/api-docs/admin"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/admin/reports'].get.security[0].bearerAuth").isArray())
+                .andExpect(jsonPath("$.paths['/api/admin/reports'].get.responses['403']").exists());
 
         mvc.perform(get("/v3/api-docs/auth"))
                 .andExpect(status().isOk())
