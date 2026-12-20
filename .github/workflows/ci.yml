@@ -45,6 +45,19 @@ jobs:
         if: always()
         run: python3 scripts/ci/summarize_junit.py integrationTest
 
+      - name: 실패 원인과 호출 위치 수집
+        if: failure()
+        run: python3 scripts/ci/collect_failure_diagnostics.py
+
+      - name: 비밀값을 제외한 실패 진단 보관
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: junit-failure-diagnostics-${{ github.run_attempt }}
+          path: build/ci-diagnostics/junit-failures.json
+          if-no-files-found: error
+          retention-days: 7
+
   popup-seed-smoke:
     name: Flyway 시드 및 팝업 API 검증
     runs-on: ubuntu-latest

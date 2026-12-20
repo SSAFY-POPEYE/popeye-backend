@@ -40,7 +40,7 @@ public class CoreQueueClient {
                     .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                     .body(JSON.writeValueAsString(body)).retrieve().body(String.class);
             return response == null || response.isBlank() ? JSON.nullNode() : JSON.readTree(response);
-        } catch (Exception error) { throw QueueFailure.busy(); }
+        } catch (Exception error) { throw QueueFailure.busy(error); }
     }
     public void pause(String generation) {
         try { post("pause", Map.of("generation", generation)); }
@@ -49,6 +49,6 @@ public class CoreQueueClient {
     private JsonNode get(String path) {
         if (!configured) throw QueueFailure.busy();
         try { return JSON.readTree(client.get().uri(path).retrieve().body(String.class)); }
-        catch (Exception error) { throw QueueFailure.busy(); }
+        catch (Exception error) { throw QueueFailure.busy(error); }
     }
 }

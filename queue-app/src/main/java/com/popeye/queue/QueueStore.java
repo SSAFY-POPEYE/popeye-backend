@@ -1,11 +1,14 @@
 package com.popeye.queue;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Repository;
@@ -23,7 +26,11 @@ public class QueueStore {
 
     public QueueStore(StringRedisTemplate redis, CoreQueueClient core, QueueSettings settings) {
         this.redis = redis; this.core = core; this.settings = settings;
-        script = new DefaultRedisScript<>(); script.setLocation(new ClassPathResource("queue.lua")); script.setResultType(String.class);
+        try (var input = new ClassPathResource("queue.lua").getInputStream()) {
+            script = new DefaultRedisScript<>(new String(input.readAllBytes(), StandardCharsets.UTF_8), String.class);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Failed to read queue.lua at startup", exception);
+        }
     }
 
     JsonNode execute(String generation, String action, long member, long popup, Instant now, Map<String, Object> extra) {
@@ -41,7 +48,7 @@ public class QueueStore {
             result = JSON.readTree(output);
         } catch (Exception error) {
             core.pause(generation);
-            throw QueueFailure.busy();
+            throw QueueFailure.busy(error);
         }
         int status = result.path("status").asInt();
         if (status >= 400) {
@@ -51,8 +58,17 @@ public class QueueStore {
         return result;
     }
 
+    /**
+     * Called only by explicit manual resume, after core has paused and checked pending claims.
+     * The shared Lettuce connection may still be waiting on its reconnect backoff after a Redis outage,
+     * so it is replaced before writing the new generation. Requests cut off by the reset belong to the
+     * old, already paused generation and fail closed.
+     */
     void initialize(String generation) {
-        try { redis.opsForValue().set(GENERATION, generation); }
-        catch (Exception error) { throw QueueFailure.busy(); }
+        try {
+            if (redis.getConnectionFactory() instanceof LettuceConnectionFactory lettuce) lettuce.resetConnection();
+            redis.opsForValue().set(GENERATION, generation);
+        }
+        catch (Exception error) { throw QueueFailure.busy(error); }
     }
 }
