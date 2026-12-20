@@ -26,11 +26,6 @@ class AdminReportListService {
         this.jdbc = jdbc;
     }
 
-    boolean isAdmin(long memberId) {
-        return jdbc.sql("SELECT role FROM users WHERE id = ?")
-                .param(memberId).query(String.class).optional().filter("ADMIN"::equals).isPresent();
-    }
-
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminReportListResponse findPage(int page, int size) {
         long totalElements = jdbc.sql("SELECT COUNT(*) FROM admin_reports").query(Long.class).single();
