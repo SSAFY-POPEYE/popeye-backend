@@ -13,6 +13,17 @@ management:
   health:
     redis:
       enabled: false
+  # Prometheus scrapes these metrics for the admin report; keep other endpoints closed.
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: "${spring.application.name}"
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
 
 server:
   port: "${QUEUE_SERVER_PORT:8081}"
