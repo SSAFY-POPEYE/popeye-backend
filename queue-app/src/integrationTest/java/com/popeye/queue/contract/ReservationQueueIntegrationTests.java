@@ -158,6 +158,32 @@ class ReservationQueueIntegrationTests extends QueueWorkflowSupport {
     }
 
     @Test
+    void concurrentBookingsInDifferentSlotsCommitBothQueueClaims() throws Exception {
+        long otherSlot = insert("INSERT INTO popup_slots(popup_id,starts_at,ends_at,capacity,booked_count) "
+                + "SELECT popup_id,DATE_ADD(starts_at, INTERVAL 1 HOUR),DATE_ADD(ends_at, INTERVAL 1 HOUR),2,0 "
+                + "FROM popup_slots WHERE id=?", slot);
+        String firstToken = ready(member).path("entryToken").asString();
+        String secondToken = ready(other).path("entryToken").asString();
+        success(start(member, popup, firstToken), 200, "ENTRY_STARTED");
+        success(start(other, popup, secondToken), 200, "ENTRY_STARTED");
+
+        var arrivals = new AtomicInteger();
+        var bookedSlots = concurrently(2, () -> {
+            boolean first = arrivals.getAndIncrement() == 0;
+            var response = first ? book(member, firstToken, UUID.randomUUID().toString(), slot)
+                    : book(other, secondToken, UUID.randomUUID().toString(), otherSlot);
+            return expect(response, 201, "RESERVATION_CONFIRMED").path("data").path("slotId").asLong();
+        });
+
+        assertEquals(List.of(slot, otherSlot), bookedSlots.stream().sorted().toList());
+        assertEquals(1, claims(member, "COMMITTED"));
+        assertEquals(1, claims(other, "COMMITTED"));
+        assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
+        assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", otherSlot));
+        assertEquals(2, scalar("SELECT COUNT(*) FROM reservations WHERE popup_id=?", popup));
+    }
+
+    @Test
     void databaseRollbackClearsTheClaimAndAllowsTheSameKeyToRetry() throws Exception {
         String token = ready(member).path("entryToken").asString();
         success(start(member, popup, token), 200, "ENTRY_STARTED");
