@@ -67,7 +67,7 @@ services:
       JWT_ACCESS_TOKEN_TTL: "${JWT_ACCESS_TOKEN_TTL:?set JWT_ACCESS_TOKEN_TTL}"
       AUTH_MAX_CONCURRENT_LOGINS: "${AUTH_MAX_CONCURRENT_LOGINS:?set AUTH_MAX_CONCURRENT_LOGINS}"
       AUTH_CORS_ALLOWED_ORIGINS: "${AUTH_CORS_ALLOWED_ORIGINS:-}"
-      REPORT_PROMETHEUS_URL: "${REPORT_PROMETHEUS_URL:-false}"
+      REPORT_PROMETHEUS_URL: "${REPORT_PROMETHEUS_URL:-http://prometheus:9090/api/v1/query_range}"
       REPORT_PROMETHEUS_QUERY: "${REPORT_PROMETHEUS_QUERY:-}"
       REPORT_PROMETHEUS_TOKEN: "${REPORT_PROMETHEUS_TOKEN:-}"
       REPORT_AI_URL: "${REPORT_AI_URL:-}"
@@ -104,6 +104,17 @@ services:
       QUEUE_CORE_CLIENT_RESPONSE_TIMEOUT: "${QUEUE_CORE_CLIENT_RESPONSE_TIMEOUT:-3s}"
       QUEUE_CORE_CLIENT_IDLE_TIMEOUT: "${QUEUE_CORE_CLIENT_IDLE_TIMEOUT:-10s}"
 
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
   nginx:
     image: nginx:1.28-alpine
     restart: unless-stopped
@@ -118,3 +129,4 @@ services:
 volumes:
   mysql-data:
   redis-data:
+  prometheus-data:

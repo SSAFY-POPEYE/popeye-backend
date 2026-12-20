@@ -1,0 +1,11 @@
+# Collects app metrics for the admin report (API-20). Report rows are at most 60s wide,
+# so keep the scrape interval well below that.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: popeye
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["core-app:8080", "queue-app:8081"]

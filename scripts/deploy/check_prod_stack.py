@@ -5,6 +5,7 @@ Run from the repository root: python3 scripts/deploy/check_prod_stack.py [--keep
 The script generates throwaway keys and secrets. They are not production values.
 """
 import argparse
+import datetime
 import json
 import os
 import secrets
@@ -23,7 +24,9 @@ HTTP_PORT = int(os.environ.get("DEPLOY_CHECK_HTTP_PORT", "18080"))
 ROOT = f"http://127.0.0.1:{HTTP_PORT}"
 # Only the reverse proxy may publish a host port.
 PUBLIC_SERVICES = {"nginx"}
-APP_SERVICES = {"core-app", "queue-app", "mysql", "redis", "nginx"}
+APP_SERVICES = {"core-app", "queue-app", "mysql", "redis", "nginx", "prometheus"}
+REPORT_QUERY_FILE = os.path.join("docs", "admin-report-prometheus.promql")
+SCRAPE_TARGETS = {"core-app:8080", "queue-app:8081"}
 
 
 def compose(env_file, *args, capture=False, check=True):
@@ -53,6 +56,8 @@ def write_inputs(workdir):
         "QUEUE_CALL_BATCH_SIZE": "50",
         "QUEUE_WORKER_ENABLED": "false",
         "QUEUE_WORKER_INTERVAL": "1s",
+        # Same single-line form the deployment guide puts into deploy/.env.
+        "REPORT_PROMETHEUS_QUERY": " ".join(open(REPORT_QUERY_FILE, encoding="utf-8").read().split()),
     }
     env_file = os.path.join(workdir, "deploy-check.env")
     with open(env_file, "w", encoding="utf-8", newline="\n") as handle:
@@ -61,9 +66,9 @@ def write_inputs(workdir):
     return env_file
 
 
-def request(method, path, *, json_data=None, token=None):
+def request(method, path, *, json_data=None, token=None, extra_headers=None):
     body = None if json_data is None else json.dumps(json_data).encode()
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **(extra_headers or {})}
     if body is not None:
         headers["Content-Type"] = "application/json"
     if token:
@@ -165,6 +170,55 @@ def check_routes():
     expect(status == 404, "POST /internal/queue/resume is blocked at the proxy")
 
 
+def check_prometheus_targets(env_file, deadline_seconds=90):
+    deadline = time.monotonic() + deadline_seconds
+    healthy = set()
+    while time.monotonic() < deadline:
+        listing = compose(env_file, "exec", "-T", "prometheus", "wget", "-qO-",
+                          "http://127.0.0.1:9090/api/v1/targets", capture=True, check=False).stdout
+        try:
+            targets = json.loads(listing)["data"]["activeTargets"]
+            healthy = {t["labels"]["instance"] for t in targets if t["health"] == "up"}
+        except (ValueError, KeyError):
+            healthy = set()
+        if SCRAPE_TARGETS <= healthy:
+            break
+        time.sleep(3)
+    expect(SCRAPE_TARGETS <= healthy, f"prometheus scrapes {', '.join(sorted(SCRAPE_TARGETS))} (up: {sorted(healthy)})")
+
+
+def check_admin_report(env_file):
+    email = f"deploy-admin-{uuid.uuid4().hex[:12]}@example.test"
+    account = {"email": email, "password": "Deploy-check!1234"}
+    status, _, _ = request("POST", "/api/auth/signup", json_data={
+        **account, "name": "Deploy Admin", "birthDate": "2000-01-01",
+        "gender": "UNDISCLOSED", "phone": "01000000000"})
+    expect(status == 201, "admin fixture signs up")
+    # Same manual promotion the deployment guide uses for the first ADMIN account.
+    compose(env_file, "exec", "-T", "mysql", "sh", "-c",
+            'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" '
+            f"-e \"UPDATE users SET role='ADMIN' WHERE email='{email}'\"")
+    status, _, text = request("POST", "/api/auth/login", json_data=account)
+    token = json.loads(text)["data"]["accessToken"]
+
+    started = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    for _ in range(20):
+        request("POST", "/api/popups/999999/queue/tickets", json_data={}, token=token)
+        time.sleep(0.25)
+    time.sleep(20)  # two scrapes at the 5s interval plus range-query alignment
+    ended = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0) - datetime.timedelta(seconds=2)
+    status, _, text = request("POST", "/api/admin/reports", token=token,
+                              extra_headers={"Idempotency-Key": str(uuid.uuid4())},
+                              json_data={"from": started.isoformat(), "to": ended.isoformat(),
+                                         "memo": "deploy check"})
+    expect(status == 201, f"POST /api/admin/reports builds a report from Prometheus (got {status} {code_of(text)})")
+    report_id = json.loads(text)["data"]["reportId"]
+    status, _, text = request("GET", f"/api/admin/reports/{report_id}", token=token)
+    rows = json.loads(text)["data"]["metrics"]["rows"]
+    tickets = sum(row["values"]["ticketRequests"] or 0 for row in rows)
+    expect(tickets > 0, f"report counts ticket requests scraped from queue-app (got {tickets})")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="leave the stack running after the check")
@@ -179,6 +233,8 @@ def main():
         wait_until_ready()
         check_published_ports(env_file)
         check_routes()
+        check_prometheus_targets(env_file)
+        check_admin_report(env_file)
         print("PASS: production stack boundary", flush=True)
         return 0
     except (AssertionError, subprocess.CalledProcessError) as failure:
