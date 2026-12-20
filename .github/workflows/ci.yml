@@ -90,3 +90,46 @@ jobs:
       - name: 시드 검증용 컨테이너와 볼륨 정리
         if: always()
         run: docker compose down --volumes
+
+  admin-report-http:
+    name: 관리자 리포트 API HTTP 통합 테스트
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COMPOSE_PROJECT_NAME: popeye-ci-admin-report-http
+    steps:
+      - name: 코드 가져오기
+        uses: actions/checkout@v6
+
+      - name: Java 21 설정
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Gradle 캐시 설정
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 테스트 전용 JWT 키와 설정 준비
+        run: bash scripts/ci/prepare_auth_test_env.sh
+
+      - name: 테스트용 MySQL과 Redis 시작
+        run: docker compose up -d --wait --wait-timeout 120 mysql redis
+
+      - name: 핵심 앱 빌드
+        run: ./gradlew :core-app:bootJar
+
+      - name: API-19~22 실제 HTTP 흐름 검증
+        run: python3 scripts/ci/check_admin_report_flow.py
+
+      - name: 실패 시 앱과 Compose 로그 표시
+        if: failure()
+        run: |
+          if [ -f core-app/build/report-http/core-app.log ]; then
+            cat core-app/build/report-http/core-app.log
+          fi
+          docker compose logs mysql redis
+
+      - name: 리포트 검증용 컨테이너와 볼륨 정리
+        if: always()
+        run: docker compose down --volumes

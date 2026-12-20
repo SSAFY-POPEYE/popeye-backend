@@ -144,6 +144,8 @@ API-21 관리자 리포트 상세(`GET /api/admin/reports/{reportId}`)는 Swagge
 
 API-22 AI 해석 다시 받기(`POST /api/admin/reports/{reportId}/ai-analysis`)는 관리자 Bearer JWT를 사용합니다. `202 ADMIN_REPORT_AI_STARTED`의 상태는 `ANALYZING`이며, 같은 리포트를 분석하는 동안 다시 요청하면 기존 작업을 이어갑니다. 기존 메모와 숫자 표를 사용하고, 완료 상태는 API-19 또는 API-21에서 조회합니다. 집계표가 없는 기존 리포트는 `422 REPORT_NO_METRICS`를 반환합니다. Prometheus 연결 없이도 `REPORT_AI_URL`과 `REPORT_AI_MODEL`을 설정하면 저장된 리포트의 재분석을 처리할 수 있습니다. 분석 작업자가 비활성화된 환경에서는 리포트 상태를 유지하고 503을 반환합니다.
 
+GitHub Actions의 **관리자 리포트 API HTTP 통합 테스트**는 PR과 `main` push에서 API-20 생성 → API-19 목록 → API-21 상세 → API-22 재분석을 검증합니다. 테스트는 새 MySQL·Redis와 모의 Prometheus·AI를 사용합니다. 로컬에서는 새 `COMPOSE_PROJECT_NAME`으로 MySQL과 Redis를 띄우고 테스트용 JWT 환경을 설정한 뒤, `./gradlew :core-app:bootJar`와 `python3 scripts/ci/check_admin_report_flow.py`를 저장소 루트에서 실행합니다.
+
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common`, `admin` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.
