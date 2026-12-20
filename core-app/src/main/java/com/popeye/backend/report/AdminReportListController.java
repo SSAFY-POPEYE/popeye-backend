@@ -29,9 +29,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 @ApiController
 class AdminReportListController {
+    private final AdminReportAccess access;
     private final AdminReportListService reports;
 
-    AdminReportListController(AdminReportListService reports) {
+    AdminReportListController(AdminReportAccess access, AdminReportListService reports) {
+        this.access = access;
         this.reports = reports;
     }
 
@@ -55,9 +57,9 @@ class AdminReportListController {
             @Parameter(schema = @Schema(type = "integer", format = "int32", defaultValue = "20",
                     minimum = "1", maximum = "100"))
             @RequestParam(name = "size", required = false) String size) {
-        if (!reports.isAdmin(member.memberId())) {
+        if (!access.isAdmin(member.memberId())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).cacheControl(CacheControl.noStore())
-                    .body(new ApiErrorResponse("FORBIDDEN", "찾을 수 없는 페이지예요", List.of()));
+                    .body(AdminReportAccess.FORBIDDEN);
         }
 
         var errors = new ArrayList<FieldError>();

@@ -124,6 +124,22 @@ API-18 화면 오류 수집(`POST /api/client-errors`)은 인증 없이 `eventId
 
 API-19 관리자 리포트 목록(`GET /api/admin/reports`)은 Swagger `admin` 그룹에서 확인할 수 있습니다. Bearer JWT가 필요하며 요청마다 DB의 `ADMIN` 권한을 확인합니다. 생성 시각 내림차순(동일하면 ID 내림차순)으로 저장된 리포트를 조회합니다. `page`는 0부터 시작하고 `size`는 기본 20, 최대 100입니다. 빈 목록도 `200 ADMIN_REPORT_LIST`를 반환합니다. 응답 시각에는 서울 오프셋이 포함됩니다. [admin OpenAPI JSON](http://localhost:8080/v3/api-docs/admin)
 
+
+API-20 리포트 생성(`POST /api/admin/reports`)은 관리자 Bearer JWT와 UUID `Idempotency-Key`를 받습니다. 오프셋이 있는 `from`, `to`와 메모를 본문에 넣습니다. 시각은 마이크로초까지 입력할 수 있으며, 구간은 60분 이하여야 하고 서버 시각을 넘길 수 없습니다. 같은 관리자가 같은 키와 본문으로 재전송하면 성공 결과를 24시간 동안 조회할 수 있습니다. 처리 중이거나 같은 키의 본문이 달라졌을 때는 각각 `REQUEST_IN_PROGRESS`와 `IDEMPOTENCY_KEY_REUSED`를 반환합니다.
+
+| 설정 | 값 |
+| --- | --- |
+| `REPORT_PROMETHEUS_URL` | Prometheus의 전체 `/api/v1/query_range` URL |
+| `REPORT_PROMETHEUS_QUERY` | 각 지표를 1개 시계열로 집계하는 PromQL. `%WINDOW%`는 서버가 계산한 구간 폭으로 치환됩니다. |
+| `REPORT_PROMETHEUS_TOKEN` | 모니터링 Bearer 토큰. 서버가 요구할 때 설정합니다. |
+| `REPORT_AI_URL` | OpenAI Chat Completions 호환 전체 URL |
+| `REPORT_AI_MODEL` | 공급자의 모델 ID |
+| `REPORT_AI_TOKEN` | AI 공급자 Bearer 토큰. 서버가 요구할 때 설정합니다. |
+
+PromQL 결과의 각 시계열은 `report_metric` 라벨에 API 명세의 값 이름을 넣습니다. 예를 들어 티켓 카운터가 `popeye_ticket_requests_total`이면 `label_replace(sum(increase(popeye_ticket_requests_total[%WINDOW%])), "report_metric", "ticketRequests", "__name__", ".*")`를 사용하고, 나머지 지표의 식은 `or`로 연결합니다. 실제 카운터·게이지 이름과 집계식은 배포 환경의 모니터링 설정을 따릅니다. 집계 결과는 최대 60줄이고 값이 없는 지표는 `null`입니다. 전체 구간에 자료가 없으면 422, 설정이 없거나 지표 조회가 실패하면 502를 반환합니다. 이 경우 리포트는 생성되지 않으며 502의 재시도에 동일한 키를 사용할 수 있습니다.
+
+Flyway V14로 숫자 표, AI 해석과 상태, 생성 요청의 멱등 키를 저장합니다. 생성에 성공하면 `201`과 `ANALYZING`을 반환합니다. 응답 처리 후 작업자가 저장된 표와 메모를 AI에 전달합니다. 연결 종료로 완료 처리를 받지 못한 리포트도 저장 후 처리됩니다. AI 응답의 총 제한 시간은 60초이며 형식 오류는 한 번 재시도합니다. AI 오류 시 숫자 표를 보존하고 `FAILED`로 기록합니다. 설정 예시는 [Prometheus HTTP API](https://prometheus.io/docs/prometheus/latest/querying/api/)와 [Chat Completions API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)를 참고하세요.
+
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common`, `admin` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.
