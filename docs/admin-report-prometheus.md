@@ -12,7 +12,7 @@ core-app과 queue-app은 `GET /actuator/prometheus`로 Prometheus 텍스트를 �
 - HTTP 요청 지표 `http_server_requests_seconds`는 히스토그램 버킷(`_bucket`)을 함께 내보낸다. `uri` 라벨은 `/api/popups/{popupId}/queue/tickets`처럼 경로 패턴이다.
 - DB 연결 풀은 `hikaricp_connections_*`(core-app), Redis 명령 지연은 `lettuce_seconds_*`(두 앱)이다.
 
-Prometheus 수집 설정 예시:
+운영 스택은 [deploy/prometheus/prometheus.yml](../deploy/prometheus/prometheus.yml)로 수집한다. 설정 예시:
 
 ```yaml
 scrape_configs:
@@ -49,6 +49,7 @@ echo "REPORT_PROMETHEUS_QUERY=$(tr '\n' ' ' < docs/admin-report-prometheus.promq
 - 건수는 `increase()` 결과를 반올림한다. `increase()`는 구간 경계를 외삽하므로 실제 요청 수와 몇 % 차이가 날 수 있다.
 - 구간에 해당 API 요청이 있었는데 성공·실패·5xx가 없으면 0, 요청 자체가 없으면 `null`이다.
 - p50·p99는 히스토그램 버킷으로 추정한 값이다.
+- 앱이 시작된 뒤 처음 호출된 API는 그때 시계열이 생긴다. 첫 수집 전에 들어온 요청은 `increase()`가 세지 못해 그 구간의 건수가 적게 나온다(배포 검증에서 20건 중 6건). 시험 전에 각 API를 한 번씩 호출해 두면 피할 수 있다.
 - 예약 매진(`SLOT_SOLD_OUT`, `POPUP_SOLD_OUT`)은 다른 409 응답과 상태 코드가 같아 HTTP 지표로 구분할 수 없다. 대기 인원과 현재 입장 번호도 업무 계측이 필요하다. 세 지표는 별도 작업으로 계측한다.
 
 ## 검증 기록
