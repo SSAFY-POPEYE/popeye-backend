@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Repository;
@@ -57,8 +58,17 @@ public class QueueStore {
         return result;
     }
 
+    /**
+     * Called only by explicit manual resume, after core has paused and checked pending claims.
+     * The shared Lettuce connection may still be waiting on its reconnect backoff after a Redis outage,
+     * so it is replaced before writing the new generation. Requests cut off by the reset belong to the
+     * old, already paused generation and fail closed.
+     */
     void initialize(String generation) {
-        try { redis.opsForValue().set(GENERATION, generation); }
+        try {
+            if (redis.getConnectionFactory() instanceof LettuceConnectionFactory lettuce) lettuce.resetConnection();
+            redis.opsForValue().set(GENERATION, generation);
+        }
         catch (Exception error) { throw QueueFailure.busy(error); }
     }
 }
