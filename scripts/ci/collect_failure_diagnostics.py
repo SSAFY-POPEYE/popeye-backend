@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 output = Path("build/ci-diagnostics")
 output.mkdir(parents=True, exist_ok=True)
 frame = re.compile(r"^\s*at [\w.$/]+\((?:[\w$]+\.java:\d+|Native Method|Unknown Source)\)$")
-cause = re.compile(r"^\s*(?:(?:Caused by|Suppressed):\s*)?([\w.$]+(?:Exception|Error|Failure))(?::|$)")
+cause = re.compile(r"^\s*(?:(?:Caused by|Suppressed):\s*)?((?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*)(?::|$)")
 method = re.compile(r"^([A-Za-z_$][\w$]*)\(")
 signals = ("Connection closed prematurely", "Connection refused", "Command timed out", "Connection reset", "Broken pipe")
 reports = []
