@@ -1,5 +1,7 @@
 package com.popeye.backend.queue;
 
+import java.time.Instant;
+
 import com.popeye.auth.InternalServiceSecurity;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -17,7 +19,14 @@ public class QueueInternalController {
     public QueueInternalController(QueueControlRepository control) { this.control = control; }
     public record Generation(String generation) {}
     public record Completion(long memberId, long popupId, String ticketId, String entryId, String reservationId) {}
-    public record Candidate(long memberId, long popupId, String ticketId, String entryId, String claimId) {}
+    public record Candidate(long memberId, long popupId, String ticketId, String entryId, String claimId,
+                            String generation, String requestKey, Long claimSec, Integer claimNano) {
+        QueueControlRepository.Claim pendingClaim() {
+            if (claimId == null || generation == null || requestKey == null || claimSec == null || claimNano == null) return null;
+            return new QueueControlRepository.Claim(generation, memberId, popupId, ticketId, entryId,
+                    requestKey, claimId, Instant.ofEpochSecond(claimSec, claimNano));
+        }
+    }
     public record Reconciled(long memberId, long popupId, String ticketId, String entryId,
                              String reservationId, String failedClaimId) {}
 
@@ -28,6 +37,9 @@ public class QueueInternalController {
     @PostMapping("/pause") void pause(@RequestBody Generation body) { control.pause(body.generation()); }
     @PostMapping("/recover") QueueControlRepository.Control recover() {
         control.pause(control.control().generation());
+        while (control.expireClaims() == QueueControlRepository.EXPIRY_BATCH_SIZE) {
+            // Each batch commits before taking more row locks.
+        }
         return control.prepareRecovery();
     }
     @PostMapping("/activate") void activate(@RequestBody Generation body) { control.activate(body.generation()); }
@@ -38,6 +50,7 @@ public class QueueInternalController {
         return control.committed(body.memberId(), body.popupId(), body.ticketId(), body.entryId(), body.reservationId());
     }
     @PostMapping("/reconcile") java.util.List<Reconciled> reconcile(@RequestBody java.util.List<Candidate> candidates) {
+        control.expireClaims();
         var result = new java.util.ArrayList<Reconciled>();
         for (var candidate : candidates) {
             var saved = control.reservation(candidate.memberId(), candidate.popupId());
@@ -45,13 +58,20 @@ public class QueueInternalController {
                 control.committed(candidate.memberId(), candidate.popupId(), candidate.ticketId(), candidate.entryId(), saved.reservationId());
                 result.add(new Reconciled(candidate.memberId(), candidate.popupId(), candidate.ticketId(),
                         candidate.entryId(), saved.reservationId(), null));
-            } else if (candidate.claimId() != null && control.failedClaim(candidate.claimId(), candidate.memberId(),
-                    candidate.popupId(), candidate.ticketId(), candidate.entryId())) {
+            } else if (failed(candidate)) {
                 result.add(new Reconciled(candidate.memberId(), candidate.popupId(), candidate.ticketId(),
                         candidate.entryId(), null, candidate.claimId()));
             }
         }
         return result;
+    }
+
+    private boolean failed(Candidate candidate) {
+        if (candidate.claimId() == null) return false;
+        if (control.failedClaim(candidate.claimId(), candidate.memberId(), candidate.popupId(),
+                candidate.ticketId(), candidate.entryId())) return true;
+        var claim = candidate.pendingClaim();
+        return claim != null && control.retireUnregisteredClaim(claim);
     }
 
     @Configuration(proxyBeanMethods = false)
