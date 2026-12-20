@@ -62,8 +62,12 @@ if a.action == 'active' then
         if raw then
             local t = cjson.decode(raw)
             if t.entryId then
-                table.insert(result, {memberId=t.member, popupId=t.popup, ticketId=t.id, entryId=t.entryId,
-                    claimId=t.pending and t.claimId or nil})
+                local entry = {memberId=t.member, popupId=t.popup, ticketId=t.id, entryId=t.entryId}
+                if t.pending then
+                    entry.generation, entry.claimId, entry.requestKey = a.generation, t.claimId, t.claimKey
+                    entry.claimSec, entry.claimNano = t.claimSec, t.claimNano
+                end
+                table.insert(result, entry)
             end
         end
     end

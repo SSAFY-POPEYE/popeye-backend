@@ -110,6 +110,12 @@ public class QueueService {
 
     ReservationClaim begin(long member, long popup, String token, String requestKey, Instant receivedAt) {
         var context = context(popup, receivedAt);
+        // Reject stale delivery before the old request can create another Redis claim.
+        long processingSeconds = context.path("claimProcessingSeconds").asLong(0);
+        if (processingSeconds > 0 && !clock.instant().isBefore(
+                receivedAt.truncatedTo(ChronoUnit.MICROS).plusSeconds(processingSeconds))) {
+            throw QueueFailure.busy();
+        }
         var result = execute(context, "begin", member, popup, receivedAt,
                 Map.of("token", token == null ? "" : token, "requestKey", requestKey, "claimId", UUID.randomUUID().toString()));
         Map<String, Object> body = new LinkedHashMap<>();
