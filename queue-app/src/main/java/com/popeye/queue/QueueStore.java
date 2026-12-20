@@ -1,5 +1,7 @@
 package com.popeye.queue;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,7 +25,11 @@ public class QueueStore {
 
     public QueueStore(StringRedisTemplate redis, CoreQueueClient core, QueueSettings settings) {
         this.redis = redis; this.core = core; this.settings = settings;
-        script = new DefaultRedisScript<>(); script.setLocation(new ClassPathResource("queue.lua")); script.setResultType(String.class);
+        try (var input = new ClassPathResource("queue.lua").getInputStream()) {
+            script = new DefaultRedisScript<>(new String(input.readAllBytes(), StandardCharsets.UTF_8), String.class);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Failed to read queue.lua at startup", exception);
+        }
     }
 
     JsonNode execute(String generation, String action, long member, long popup, Instant now, Map<String, Object> extra) {
