@@ -47,7 +47,7 @@ public class QueueStore {
             result = JSON.readTree(output);
         } catch (Exception error) {
             core.pause(generation);
-            throw QueueFailure.busy();
+            throw QueueFailure.busy(error);
         }
         int status = result.path("status").asInt();
         if (status >= 400) {
@@ -59,6 +59,6 @@ public class QueueStore {
 
     void initialize(String generation) {
         try { redis.opsForValue().set(GENERATION, generation); }
-        catch (Exception error) { throw QueueFailure.busy(); }
+        catch (Exception error) { throw QueueFailure.busy(error); }
     }
 }
