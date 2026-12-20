@@ -99,6 +99,32 @@ class AdminReportStore {
                 """).params(adminId, key.toString(), token).update();
     }
 
+    @Transactional
+    public Reanalysis enqueueReanalysis(long reportId, boolean workerConfigured) {
+        var report = jdbc.sql("""
+                SELECT ai_status, JSON_TYPE(JSON_EXTRACT(metrics_json, '$.rows')) = 'ARRAY'
+                    AND JSON_LENGTH(metrics_json, '$.rows') > 0 AS has_metrics
+                FROM admin_reports
+                WHERE id = ?
+                FOR UPDATE
+                """).param(reportId).query((row, index) -> new ReanalysisTarget(
+                        AiStatus.valueOf(row.getString("ai_status")), row.getBoolean("has_metrics"))).optional();
+        if (report.isEmpty()) return Reanalysis.NOT_FOUND;
+        var target = report.get();
+        if (target.status() == AiStatus.ANALYZING) return Reanalysis.ALREADY_ANALYZING;
+        if (!target.hasMetrics()) return Reanalysis.NO_METRICS;
+        if (!workerConfigured) return Reanalysis.WORKER_UNAVAILABLE;
+
+        jdbc.sql("""
+                UPDATE admin_reports
+                SET ai_status = 'ANALYZING', ai_json = NULL, evidence_mismatch_count = 0,
+                    analysis_token = NULL, analysis_lease_until = NULL,
+                    analysis_ready_at = UTC_TIMESTAMP(6) + INTERVAL 10 SECOND
+                WHERE id = ?
+                """).param(reportId).update();
+        return Reanalysis.ENQUEUED;
+    }
+
     void markAnalysisReady(long reportId) {
         jdbc.sql("""
                 UPDATE admin_reports SET analysis_ready_at = LEAST(analysis_ready_at, UTC_TIMESTAMP(6))
@@ -152,6 +178,10 @@ class AdminReportStore {
     record Claimed(String token) implements Claim {}
     record Replay(long reportId, AiStatus status) implements Claim {}
     enum Conflict implements Claim { REUSED, IN_PROGRESS }
+
+    enum Reanalysis { ENQUEUED, ALREADY_ANALYZING, NOT_FOUND, NO_METRICS, WORKER_UNAVAILABLE }
+
+    private record ReanalysisTarget(AiStatus status, boolean hasMetrics) {}
 
     record AnalysisJob(long id, String memo, String metrics, String token) {}
 

@@ -34,8 +34,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 @ApiController
 class AdminReportCreateController {
-    static final String CREATED_REPORT_ID = AdminReportCreateController.class.getName() + ".createdReportId";
-
     private final AdminReportAccess access;
     private final AdminReportStore reports;
     private final AdminReportMetrics metrics;
@@ -95,7 +93,7 @@ class AdminReportCreateController {
             var report = reports.create(adminId, request, token, AdminReportHttp.JSON.writeValueAsString(table));
             if (report.isEmpty()) return inProgress();
             long reportId = report.get();
-            http.setAttribute(CREATED_REPORT_ID, reportId);
+            http.setAttribute(AdminReportAnalysisWorker.READY_REPORT_ID, reportId);
             return response(201, AdminReportCreateResponse.of(reportId, AiStatus.ANALYZING));
         } catch (IOException exception) {
             reports.release(adminId, request.key(), token);

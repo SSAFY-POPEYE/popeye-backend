@@ -7,12 +7,16 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -20,8 +24,9 @@ import tools.jackson.core.JacksonException;
 
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@ConditionalOnProperty(name = "popeye.report.prometheus-url")
+@Conditional(AdminReportAnalysisWorker.Configured.class)
 class AdminReportAnalysisWorker implements WebMvcConfigurer {
+    static final String READY_REPORT_ID = AdminReportAnalysisWorker.class.getName() + ".readyReportId";
     private static final Logger log = LoggerFactory.getLogger(AdminReportAnalysisWorker.class);
 
     private final AdminReportStore reports;
@@ -39,11 +44,12 @@ class AdminReportAnalysisWorker implements WebMvcConfigurer {
             public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler,
                     Exception failure) {
                 // The stored fallback time also releases reports if the process stops before completing the response.
-                if (request.getAttribute(AdminReportCreateController.CREATED_REPORT_ID) instanceof Long reportId) {
+                if (request.getAttribute(READY_REPORT_ID) instanceof Long reportId) {
                     reports.markAnalysisReady(reportId);
                 }
             }
-        }).addPathPatterns(ApiRoutingConfiguration.API_PREFIX + "/admin/reports");
+        }).addPathPatterns(ApiRoutingConfiguration.API_PREFIX + "/admin/reports",
+                ApiRoutingConfiguration.API_PREFIX + "/admin/reports/{reportId}/ai-analysis");
     }
 
     @Bean
@@ -75,5 +81,18 @@ class AdminReportAnalysisWorker implements WebMvcConfigurer {
             return;
         }
         reports.finishAnalysis(job, result.json(), result.mismatchCount());
+    }
+
+    static class Configured implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            var environment = context.getEnvironment();
+            return enabled(environment.getProperty("popeye.report.prometheus-url"))
+                    || enabled(environment.getProperty("popeye.report.ai-url"));
+        }
+
+        private static boolean enabled(String url) {
+            return StringUtils.hasText(url) && !"false".equalsIgnoreCase(url);
+        }
     }
 }
