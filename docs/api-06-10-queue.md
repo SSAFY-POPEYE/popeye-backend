@@ -89,7 +89,9 @@ V10 마이그레이션의 `queue_control`은 회차와 중단 상태, `queue_res
 
 테스트와 앱 내부에서는 queueAdmissionWorker.runOnce(), queueRecoveryControl.resumeAfterReconciliation(), queueReservationLifecycle.beginReservation(...), reservationCommitted(...)를 같은 실제 구현의 진입점으로 사용한다. 자동 작업을 끈 테스트도 실제 Redis Lua와 core HTTP/MySQL을 사용한다.
 
-처리 중 요청은 기한이 지나도 결과 확인 전까지 보호한다. 작업자는 활성 입장의 MySQL 확정 결과를 대조하여 완료 통지 누락을 보완한다. 복구는 미확정 처리 중 기록이 있으면 거절한다. 운영자는 이미 접수된 요청의 최종 결과를 확인해야 하며, 단순 타임아웃으로 FAILED 처리하면 안 된다. 결과가 실패로 확정된 기록만 별도 운영 절차로 정리한 뒤 재개한다.
+사용자의 예약 기한과 서버의 선점 처리 기한은 별개다. 기본 처리 기한은 최초 접수 시각부터 30초이며, 그 안에 선점 행을 잠근 예약 트랜잭션이 행을 보유하는 동안 작업자는 해당 선점을 건너뛴다. 작업자는 기한이 지난 미확정 선점을 MySQL에서 종료하고 확정 예약은 보존한다. Redis에만 남은 선점은 MySQL에 실패를 기록한 뒤 Redis에서 해제한다. 같은 선점 ID의 지연 등록·실패 통지는 재시도한 새 선점에 영향을 주지 않는다. 사용자 예약 시간이 남아 있으면 입장을 유지하고, 이미 만료됐으면 슬롯을 반환한다.
+
+수동 복구의 MySQL 대조는 Redis가 중단된 동안에도 진행된다. 처리 기한이 남았거나 예약 결과가 아직 정해지지 않은 선점이 있으면 회차 전환은 503을 반환한다. 운영자는 결과가 정해지거나 처리 기한이 지나면 재시도할 수 있다.
 
 core·MySQL과 Redis가 정상이고 처리 중 요청의 최종 결과가 확인된 뒤 운영자가 resume을 한 번 실행한다. Redis 데이터가 남아 있는 일시 연결 장애도 수동 재개할 때는 항상 새 회차를 생성한다. 이전 대기 순서와 토큰을 복원하지 않으며 새 회차와 Redis 마커가 준비된 후에만 재개한다. 연결 복구·앱 재시작으로 자동 재개하지 않는다. 과거 표의 입장은 NO_TICKET, 과거 토큰은 NOT_ENTERED, 오래된 재줄서기 기준은 QUEUE_TICKET_CHANGED다. 확정 예약은 보존된다.
 
@@ -99,6 +101,7 @@ core·MySQL과 Redis가 정상이고 처리 중 요청의 최종 결과가 확�
 | --- | --- |
 | QUEUE_INTERNAL_SECRET | core·queue / 동일한 서비스 인증 비밀값. 기본은 비어 있어 내부 접근 거절 |
 | QUEUE_CORE_BASE_URL | queue / core 내부 주소 |
+| QUEUE_CLAIM_PROCESSING_SECONDS | core / 클레임 최초 접수부터의 처리 기한. 기본 30초, 양의 정수 |
 | QUEUE_GLOBAL_CAPACITY | queue / G. 운영 수치 미정 |
 | QUEUE_POPUP_CAPACITY | queue / C. 운영 수치 미정 |
 | QUEUE_CALL_BATCH_SIZE | queue / B. 운영 수치 미정 |
@@ -109,10 +112,10 @@ core·MySQL과 Redis가 정상이고 처리 중 요청의 최종 결과가 확�
 
 미설정 한도의 0은 운영 권장값이 아니라 발급·호출을 활성화하지 않는 안전한 초기 상태다. 정책 시간은 call-grace=180s, auto-start-delay=60s, booking-duration=300s, history-retention-after-close=24h이며 Spring `popeye.queue.*` 설정으로 공급한다. worker·한도 값과 인증 정책을 변경하면 명세·클라이언트·검증 기준도 함께 확인한다. `/actuator/health`는 기존 프로세스 생존 확인 용도이며 업무 의존성 준비 완료를 의미하지 않는다.
 
-적용 순서는 V10·V11 스키마 적용 → core·queue 내부 인증 설정과 배포 → 처리 중 결과 확인과 수동 재개 → core의 API-11·12 연동 활성화다. core에 내부 queue 주소를 `QUEUE_BASE_URL`로 지정하고, queue에 내부 core 주소를 `QUEUE_CORE_BASE_URL`로 지정한다. 두 앱의 `QUEUE_INTERNAL_SECRET`은 같은 값을 사용한다. 원복 시 먼저 신규 호출을 중단하고 처리 중 결과를 확인한 뒤 앱을 되돌린다. 확정 예약을 삭제하지 않으며 V10 테이블은 진행 중 기록을 확인하기 전 삭제하지 않는다.
+적용 순서는 V10~V12 스키마 적용 → core 배포 → queue 배포 → 처리 중 결과 확인과 수동 재개 → core의 API-11·12 연동 활성화다. core에 내부 queue 주소를 `QUEUE_BASE_URL`로 지정하고, queue에 내부 core 주소를 `QUEUE_CORE_BASE_URL`로 지정한다. 두 앱의 `QUEUE_INTERNAL_SECRET`은 같은 값을 사용한다. 원복 시 먼저 신규 호출을 중단하고 처리 중 결과를 확인한 뒤 앱을 되돌린다. 확정 예약을 삭제하지 않으며 V10 테이블은 진행 중 기록을 확인하기 전 삭제하지 않는다.
 
 API-11은 입장 후 타이머 시작 전에도 조회할 수 있다. API-12는 대기열에서 선점을 받은 뒤 동일 트랜잭션에서 좌석 차감, 예약 저장, 선점 확정을 수행한다. MySQL 커밋이 끝나면 queue에 완료를 통지한다. 같은 키의 확정 예약은 대기열이 중단됐거나 입장 권한이 만료된 뒤에도 MySQL에서 반환한다. 다른 키의 요청이 진행 중인 선점과 충돌하면 `409 REQUEST_IN_PROGRESS`를 반환한다. 대기열 장애 시 신규 요청은 `503 SERVICE_BUSY`와 `Retry-After: 1`을 받는다.
 
-예약 트랜잭션 실패 시 MySQL에서 선점을 실패 처리하고 queue에 알린다. 통지가 유실돼도 작업자가 MySQL의 확정·실패 상태를 확인해 반영한다. MySQL에서 최종 상태를 확인할 수 없는 선점은 복구 대조 대상으로 유지한다. 운영자 권한 분리·실제 Nginx 캐시·폭주 트래픽·성능 목표는 별도 검증 범위다.
+예약 트랜잭션 실패 시 MySQL에서 선점을 실패 처리하고 queue에 알린다. 통지가 유실돼도 작업자가 MySQL의 확정·실패 상태를 확인해 반영한다. 운영자 권한 분리·실제 Nginx 캐시·폭주 트래픽·성능 목표는 별도 검증 범위다.
 
 부하 시험 도구 `load-tests/loadtest.py`의 `retire`는 `queue.lua`의 `{popeye-queue}:<generation>:` 키와 `active`·팝업별 `active`·`deadlines`의 `popupId|ticketId` 연결 형식에 의존한다. Redis 구조를 변경할 때 도구의 정리·사후 검증도 함께 확인한다. 이 정리는 전용 시험 팝업에만 적용하며 서비스의 운영 복구 API를 대신하지 않는다.

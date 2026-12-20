@@ -1,5 +1,6 @@
 package com.popeye.backend.queue;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -35,7 +36,7 @@ class QueueContextApiTests {
                 .query(org.mockito.ArgumentMatchers.<RowMapper<QueueControlRepository.Popup>>any()).optional())
                 .thenReturn(Optional.of(new QueueControlRepository.Popup(Long.toString(POPUP),
                         Instant.parse("2030-06-01T00:00:00Z"), Instant.parse("2030-06-02T00:00:00Z"), true)));
-        mvc = MockMvcBuilders.standaloneSetup(new QueueInternalController(new QueueControlRepository(jdbc))).build();
+        mvc = MockMvcBuilders.standaloneSetup(new QueueInternalController(new QueueControlRepository(jdbc, Clock.systemUTC(), 30))).build();
         clearInvocations(jdbc);
     }
 
@@ -46,6 +47,7 @@ class QueueContextApiTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.control.generation").value("generation-83"))
                 .andExpect(jsonPath("$.control.running").value(true))
+                .andExpect(jsonPath("$.claimProcessingSeconds").value(30))
                 .andExpect(jsonPath("$.popup.popupId").value(Long.toString(POPUP)))
                 .andExpect(jsonPath("$.reservation").value(nullValue()))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("\"reservation\":null")));
