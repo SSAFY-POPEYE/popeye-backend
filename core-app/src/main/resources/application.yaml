@@ -19,6 +19,14 @@ springdoc:
     disable-swagger-default-url: true
 
 popeye:
+  report:
+    prometheus-url: "${REPORT_PROMETHEUS_URL:false}"
+    prometheus-query: "${REPORT_PROMETHEUS_QUERY:}"
+    prometheus-token: "${REPORT_PROMETHEUS_TOKEN:}"
+    ai-url: "${REPORT_AI_URL:}"
+    ai-model: "${REPORT_AI_MODEL:}"
+    ai-token: "${REPORT_AI_TOKEN:}"
+    analysis-poll-ms: 1000
   queue:
     base-url: "${QUEUE_BASE_URL:false}"
     internal-secret: "${QUEUE_INTERNAL_SECRET:}"
