@@ -7,13 +7,11 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
+import com.popeye.backend.report.AdminReportMetricsTable.Row;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -21,12 +19,7 @@ import tools.jackson.databind.JsonNode;
 
 @Component
 class AdminReportMetrics {
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final BigDecimal ONE_MILLISECOND = new BigDecimal("0.001");
-    private static final List<String> METRICS = List.of("ticketRequests", "ticketSucceeded", "ticketRejected",
-            "ticketP50Ms", "ticketP99Ms", "queueWaiting", "currentEntryNumber", "reservationRequests",
-            "reservationSucceeded", "reservationSoldOut", "reservationP50Ms", "reservationP99Ms", "serverErrors",
-            "dbConnectionWaits", "redisResponseMs");
 
     private final AdminReportHttp http;
     private final String url;
@@ -42,7 +35,7 @@ class AdminReportMetrics {
         this.query = query;
     }
 
-    Table collect(Instant from, Instant to) throws IOException {
+    AdminReportMetricsTable collect(Instant from, Instant to) throws IOException {
         if (url.isBlank() || url.equals("false") || query.isBlank()) {
             throw new IOException("Monitoring endpoint or query is missing");
         }
@@ -69,7 +62,7 @@ class AdminReportMetrics {
             for (JsonNode series : data.path("result")) {
                 found |= readSeries(series, rows, first, step);
             }
-            return new Table(found ? rows : List.of());
+            return new AdminReportMetricsTable(found ? rows : List.of());
         } catch (JacksonException | IllegalArgumentException exception) {
             throw new IOException("Invalid monitoring response", exception);
         }
@@ -80,9 +73,7 @@ class AdminReportMetrics {
         Instant start = from;
         for (int index = 0; index < count; index++) {
             Instant end = index + 1 == count ? to : start.plusMillis(step.movePointRight(3).longValueExact());
-            Map<String, BigDecimal> values = new LinkedHashMap<>();
-            METRICS.forEach(metric -> values.put(metric, null));
-            rows.add(new Row(format(start), format(end), values));
+            rows.add(new Row(format(start), format(end), null));
             start = end;
         }
         return rows;
@@ -91,7 +82,7 @@ class AdminReportMetrics {
     private static boolean readSeries(JsonNode series, List<Row> rows, BigDecimal first, BigDecimal step)
             throws IOException {
         String metric = series.path("metric").path("report_metric").asString("");
-        if (!METRICS.contains(metric) || !series.path("values").isArray()) {
+        if (!AdminReportMetricsTable.KEYS.contains(metric) || !series.path("values").isArray()) {
             throw new IOException("Monitoring series must use a supported report_metric label");
         }
         boolean found = false;
@@ -120,9 +111,6 @@ class AdminReportMetrics {
     }
 
     private static String format(Instant instant) {
-        return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(instant.atZone(SEOUL));
+        return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(instant.atZone(AdminReportTimes.SEOUL));
     }
-
-    record Table(List<Row> rows) {}
-    record Row(String from, String to, Map<String, BigDecimal> values) {}
 }
