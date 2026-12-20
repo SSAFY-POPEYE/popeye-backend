@@ -70,8 +70,49 @@ python3 scripts/deploy/check_prod_stack.py
 
 포트 18080을 쓰며 `DEPLOY_CHECK_HTTP_PORT`로 바꿀 수 있다. 실행 결과의 키와 비밀번호는 운영값이 아니다.
 
+## 프론트와 HTTPS (S3·CloudFront)
+
+프론트는 S3에 두고, CloudFront 배포 하나가 프론트와 API를 같은 주소로 내보낸다. 브라우저에는 한 Origin이므로 CORS 설정이 필요 없고, HTTPS는 CloudFront가 맡는다. 도메인이 없으면 `https://<배포 ID>.cloudfront.net`을 쓴다. EC2의 Nginx는 HTTP 80 그대로 둔다.
+
+| CloudFront 동작 | Origin | 캐시 정책 | Origin 요청 정책 | 허용 메서드 |
+| --- | --- | --- | --- | --- |
+| `/api/*` | EC2 Nginx (HTTP만) | `CachingDisabled` | `AllViewerExceptHostHeader` | GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE |
+| 기본값 `*` | S3 버킷 (OAC) | `CachingOptimized` | 없음 | GET, HEAD |
+
+1. **S3:** 버킷은 퍼블릭 액세스를 모두 차단한다. CloudFront의 OAC(Origin Access Control)로만 읽게 하고, 콘솔이 제안하는 버킷 정책을 적용한다. 기본 루트 객체는 `index.html`이다.
+2. **EC2 Origin:** Origin 주소는 IP가 아니라 EC2 퍼블릭 DNS 이름이다. 재시작해도 바뀌지 않게 탄력적 IP를 붙인다. 프로토콜은 HTTP만, 포트는 `.env`의 `HTTP_PORT`(기본 80)다.
+3. **`/api/*` 동작:** 위 표대로 캐시를 끄고 모든 뷰어 헤더를 전달한다. 그래야 `Authorization`, `Idempotency-Key`, 쿼리 문자열이 앱까지 간다. 뷰어 프로토콜은 "Redirect HTTP to HTTPS"로 둔다.
+4. **SPA 경로:** 배포 설정의 "오류 페이지(사용자 지정 오류 응답)"로 403·404를 `/index.html`에 돌리지 않는다. 이 설정은 배포 전체에 걸려 API의 404 JSON(`POPUP_NOT_FOUND` 등)까지 HTML로 바꾼다. 대신 기본값 `*` 동작의 뷰어 요청에만 CloudFront Function을 붙인다.
+
+   ```js
+   function handler(event) {
+       var request = event.request;
+       // Paths without a file extension are client-side routes.
+       if (request.uri.indexOf('.') === -1) {
+           request.uri = '/index.html';
+       }
+       return request;
+   }
+   ```
+
+5. **보안 그룹:** EC2의 HTTP 포트는 CloudFront 관리형 접두사 목록 `com.amazonaws.global.cloudfront.origin-facing`에서만 받는다. CloudFront를 거치지 않는 직접 호출이 막힌다. SSH는 팀 IP로 제한한다.
+6. **`.env`:** `AUTH_CORS_ALLOWED_ORIGINS`는 비워 둔다. 프론트를 다른 Origin에서 따로 서비스할 때만 채운다.
+7. **프론트 배포:** 빌드 결과를 버킷에 올린 뒤 `/index.html`을 무효화한다. 해시가 붙은 정적 파일은 무효화할 필요가 없다.
+
+확인(배포 주소를 `$CF`에 넣는다):
+
+```bash
+curl -s "$CF/api/server-time"                       # 200, JSON
+curl -s "$CF/api/popups/999999" | head -c 200      # 404 POPUP_NOT_FOUND JSON (HTML이면 4번 설정 오류)
+curl -s "$CF/popups/1" | head -c 100               # index.html
+curl -m 5 "http://<EC2 퍼블릭 DNS>/api/server-time" # 시간 초과 (5번 보안 그룹)
+```
+
+- CloudFront와 EC2 사이 구간은 HTTP라 암호화되지 않는다. 막으려면 EC2 Nginx에 인증서를 두고 Origin 프로토콜을 HTTPS로 바꾼다.
+- 부하 시험을 CloudFront 주소로 돌리면 CloudFront를 거친 결과가 나온다. 백엔드 자체 한계를 재려면 시험하는 동안만 부하 발생기 IP를 보안 그룹에 열고 EC2로 직접 보낸다.
+
 ## 아직 포함하지 않은 것
 
-- HTTPS 인증서와 도메인 설정
+- 사용자 도메인 연결(Route 53, ACM 인증서는 `us-east-1`에서 발급)
 - 이미지 빌드·푸시 CI와 자동 배포
 - MySQL 정기 백업
