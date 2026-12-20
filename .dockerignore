@@ -1,0 +1,14 @@
+.git
+.gradle
+.idea
+.settings
+.project
+**/build
+**/bin
+load-tests
+docs
+scripts
+deploy/*.env
+deploy/secrets
+*.pem
+*.env
