@@ -120,7 +120,7 @@ class ReservationApiTests {
         assertThat(jdbc.sql("SELECT user_id FROM reservations WHERE id = ?").param(Long.parseLong(id))
                 .query(Long.class).single()).isEqualTo(first.id());
         assertThat(bookedCount(SLOT)).isEqualTo(1);
-        assertThat(isolation.get()).isEqualTo("SERIALIZABLE");
+        assertThat(isolation.get()).isEqualTo("READ-COMMITTED");
     }
 
     @ParameterizedTest
@@ -145,6 +145,31 @@ class ReservationApiTests {
         }
         assertThat(bookedCount(SLOT) + bookedCount(OTHER_SLOT)).isEqualTo(1);
         assertThat(reservationCount()).isEqualTo(1);
+    }
+
+    @Test
+    void differentMembersCanBookDifferentSlotsInTheSamePopupConcurrently() throws Exception {
+        var beforeInsert = new CyclicBarrier(2);
+        doAnswer(call -> {
+            beforeInsert.await(5, TimeUnit.SECONDS);
+            return call.callRealMethod();
+        }).when(reservations).insert(any(), any(), anyString(), any());
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var left = executor.submit(() -> mvc.perform(reserve(first, SLOT, UUID.randomUUID()))
+                    .andReturn().getResponse().getStatus());
+            var right = executor.submit(() -> mvc.perform(reserve(second, OTHER_SLOT, UUID.randomUUID()))
+                    .andReturn().getResponse().getStatus());
+            assertThat(List.of(left.get(10, TimeUnit.SECONDS), right.get(10, TimeUnit.SECONDS)))
+                    .containsExactly(201, 201);
+        }
+        assertThat(bookedCount(SLOT)).isEqualTo(1);
+        assertThat(bookedCount(OTHER_SLOT)).isEqualTo(1);
+        assertThat(reservationCount()).isEqualTo(2);
+        assertThat(jdbc.sql("SELECT slot_id FROM reservations WHERE popup_id = ? AND user_id = ?")
+                .params(POPUP, first.id()).query(Long.class).single()).isEqualTo(SLOT);
+        assertThat(jdbc.sql("SELECT slot_id FROM reservations WHERE popup_id = ? AND user_id = ?")
+                .params(POPUP, second.id()).query(Long.class).single()).isEqualTo(OTHER_SLOT);
     }
 
     @Test

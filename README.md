@@ -112,7 +112,7 @@ API-11 회차 잔여석 조회(`GET /api/popups/{popupId}/time-slots`)는 동일
 
 API-11은 JWT 인증이 제공하는 회원 Principal과 API-09·10이 제공할 `EntryAccessVerifier`에 의존합니다. 입장 토큰 검증기를 연결하기 전에는 인증 및 헤더 확인을 통과한 요청에 `501 NOT_IMPLEMENTED`를 반환합니다. 검증 성공 결과에는 번호표 ID와 예약 타이머가 시작된 경우의 만료 시각이 포함됩니다.
 
-API-12 예약 확정(`POST /api/popups/{popupId}/reservations`)은 Swagger `reservation` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`, UUID 형식의 `Idempotency-Key`, 문자열 `slotId`가 필요합니다. 신규 예약은 예약 쓰기 메서드의 `SERIALIZABLE` 트랜잭션에서 회차를 잠가 예약 건수 증가와 예약 저장을 함께 커밋합니다. 최초 확정은 `201`, 이미 확정된 본인 예약은 `200`입니다.
+API-12 예약 확정(`POST /api/popups/{popupId}/reservations`)은 Swagger `reservation` 그룹에 있습니다. 회원 JWT와 `X-Entry-Token`, UUID 형식의 `Idempotency-Key`, 문자열 `slotId`가 필요합니다. 신규 예약은 `READ COMMITTED` 트랜잭션에서 회원과 선택한 회차를 잠그고 예약 건수 증가와 예약 저장을 함께 커밋합니다. 대기열 연동 시 선점 행도 잠그고 같은 트랜잭션에서 확정합니다. 최초 확정은 `201`, 이미 확정된 본인 예약은 `200`입니다.
 
 입장 검증기 연결 전 신규 예약은 `501 NOT_IMPLEMENTED`를 반환합니다. 기존 예약으로 처리된 새 요청 키는 Flyway V7의 `reservation_request_aliases`에 기록합니다. 이 키로 경로나 회차를 변경해 다시 제출하면 `409 IDEMPOTENCY_KEY_REUSED`를 반환합니다. DB 잠금 충돌로 롤백한 요청은 `503 SERVICE_BUSY`를 반환하며, 서버는 자동으로 재실행하지 않습니다.
 
