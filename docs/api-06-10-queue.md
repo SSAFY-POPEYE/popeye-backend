@@ -114,3 +114,5 @@ core·MySQL과 Redis가 정상이고 처리 중 요청의 최종 결과가 확�
 API-11은 입장 후 타이머 시작 전에도 조회할 수 있다. API-12는 대기열에서 선점을 받은 뒤 동일 트랜잭션에서 좌석 차감, 예약 저장, 선점 확정을 수행한다. MySQL 커밋이 끝나면 queue에 완료를 통지한다. 같은 키의 확정 예약은 대기열이 중단됐거나 입장 권한이 만료된 뒤에도 MySQL에서 반환한다. 다른 키의 요청이 진행 중인 선점과 충돌하면 `409 REQUEST_IN_PROGRESS`를 반환한다. 대기열 장애 시 신규 요청은 `503 SERVICE_BUSY`와 `Retry-After: 1`을 받는다.
 
 예약 트랜잭션 실패 시 MySQL에서 선점을 실패 처리하고 queue에 알린다. 통지가 유실돼도 작업자가 MySQL의 확정·실패 상태를 확인해 반영한다. MySQL에서 최종 상태를 확인할 수 없는 선점은 복구 대조 대상으로 유지한다. 운영자 권한 분리·실제 Nginx 캐시·폭주 트래픽·성능 목표는 별도 검증 범위다.
+
+부하 시험 도구 `load-tests/loadtest.py`의 `retire`는 `queue.lua`의 `{popeye-queue}:<generation>:` 키와 `active`·팝업별 `active`·`deadlines`의 `popupId|ticketId` 연결 형식에 의존한다. Redis 구조를 변경할 때 도구의 정리·사후 검증도 함께 확인한다. 이 정리는 전용 시험 팝업에만 적용하며 서비스의 운영 복구 API를 대신하지 않는다.

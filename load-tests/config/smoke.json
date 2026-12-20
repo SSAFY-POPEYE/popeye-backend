@@ -1,0 +1,19 @@
+{
+  "target_url": "http://127.0.0.1:8081",
+  "core_url": "http://127.0.0.1:8080",
+  "route": "direct",
+  "rate": 10,
+  "duration_seconds": 10,
+  "node_count": 1,
+  "preallocated_vus": 10,
+  "max_vus": 20,
+  "request_timeout_seconds": 5,
+  "graceful_stop_seconds": 10,
+  "queue": {
+    "worker_enabled": true,
+    "global_capacity": 2,
+    "popup_capacity": 2,
+    "call_batch_size": 2,
+    "worker_interval_seconds": 1
+  }
+}
