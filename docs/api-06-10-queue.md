@@ -116,6 +116,9 @@ queue-app은 시작할 때 `queue.lua`를 UTF-8 문자열로 한 번 읽어 메�
 | QUEUE_WORKER_INTERVAL | queue / T. 운영 수치 미정, 예: 검증 시 1s |
 | REDIS_HOST / REDIS_PORT | core·queue / Redis 주소 |
 | JWT_PUBLIC_KEY_PATH | queue / core가 발급한 JWT 검증 키 |
+| QUEUE_ACCEPT_COUNT | queue / Tomcat 연결 수락 대기열 크기. 미설정 시 기존 기본값 100 |
+
+queue-app의 `server.tomcat.accept-count`는 `QUEUE_ACCEPT_COUNT`로 지정하며 기본값은 기존과 같은 100이다. 운영 Linux에서는 `net.core.somaxconn`을 선택한 accept-count 이상으로 맞춰야 하며 커널 설정 변경은 애플리케이션 배포와 별도 운영 작업이다. 운영 수치는 부하 시험으로 결정한다. 환경변수를 제거하거나 이 설정을 원복하면 기본값으로 돌아가며 Redis 정리는 필요 없다.
 
 미설정 한도의 0은 운영 권장값이 아니라 발급·호출을 활성화하지 않는 안전한 초기 상태다. 정책 시간은 call-grace=180s, auto-start-delay=60s, booking-duration=300s, history-retention-after-close=24h이며 Spring `popeye.queue.*` 설정으로 공급한다. worker·한도 값과 인증 정책을 변경하면 명세·클라이언트·검증 기준도 함께 확인한다. `/actuator/health`는 기존 프로세스 생존 확인 용도이며 업무 의존성 준비 완료를 의미하지 않는다.
 
