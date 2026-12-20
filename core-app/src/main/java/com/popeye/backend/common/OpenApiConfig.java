@@ -51,6 +51,13 @@ public class OpenApiConfig {
     }
 
     @Bean
+    GroupedOpenApi adminApiGroup() {
+        return GroupedOpenApi.builder().group("admin")
+                .pathsToMatch(API_PREFIX + "/admin/reports")
+                .build();
+    }
+
+    @Bean
     GroupedOpenApi commonApiGroup() {
         return GroupedOpenApi.builder()
                 .group("common")

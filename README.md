@@ -122,7 +122,9 @@ API-18 화면 오류 수집(`POST /api/client-errors`)은 인증 없이 `eventId
 
 접수 응답은 `202`와 `{"code":"CLIENT_ERROR_ACCEPTED","data":{"eventId":"..."}}`입니다. Redis로 동일한 `eventId`를 24시간 동안 한 번만 기록하며, 중복에도 같은 접수 응답을 반환합니다. Redis에서 중복을 확인할 수 없으면 수신한 오류를 기록하고 같은 `202`를 반환하므로 장애 중에는 중복 로그가 남을 수 있습니다. 애플리케이션 로그에 별도 서버 수신 시각을 남기고 화면 경로와 스택 URL에서 쿼리와 해시를 제거합니다. 프론트는 토큰·개인정보·폼 입력·네트워크 응답 원문을 보내지 않으며, 전송 실패를 화면 오류로 다시 기록하거나 자동 재시도하지 않습니다. [Notion API 명세](https://app.notion.com/p/API-42f19c9b9e0b808e8063e4ef13c00033)
 
-문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
+API-19 관리자 리포트 목록(`GET /api/admin/reports`)은 Swagger `admin` 그룹에서 확인할 수 있습니다. Bearer JWT가 필요하며 요청마다 DB의 `ADMIN` 권한을 확인합니다. 생성 시각 내림차순(동일하면 ID 내림차순)으로 저장된 리포트를 조회합니다. `page`는 0부터 시작하고 `size`는 기본 20, 최대 100입니다. 빈 목록도 `200 ADMIN_REPORT_LIST`를 반환합니다. 응답 시각에는 서울 오프셋이 포함됩니다. [admin OpenAPI JSON](http://localhost:8080/v3/api-docs/admin)
+
+문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common`, `admin` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.
 
