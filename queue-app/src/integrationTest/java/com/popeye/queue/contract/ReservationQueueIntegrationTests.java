@@ -1,27 +1,56 @@
 package com.popeye.queue.contract;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.popeye.queue.QueueApplication;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(classes = QueueApplication.class, webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT,
         properties = {"spring.autoconfigure.exclude=" + QueueContractSupport.EXCLUDE_DB,
                 "management.health.redis.enabled=false", "popeye.queue.global-capacity=2"})
 @AutoConfigureMockMvc
+@Import(ReservationQueueIntegrationTests.ClaimProxyConfiguration.class)
 class ReservationQueueIntegrationTests extends QueueWorkflowSupport {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ClaimProxyConfiguration {
+        @Bean
+        static BeanFactoryPostProcessor routeQueueToCoreThroughProxy(ConfigurableEnvironment environment) {
+            return factory -> environment.getPropertySources().addFirst(new MapPropertySource("claim-test-proxy",
+                    Map.of("popeye.queue.core-base-url", "http://127.0.0.1:" + ClaimProxy.SERVER.getAddress().getPort())));
+        }
+    }
 
     @DynamicPropertySource
     static void queueHttpPort(DynamicPropertyRegistry properties) {
@@ -129,6 +158,32 @@ class ReservationQueueIntegrationTests extends QueueWorkflowSupport {
     }
 
     @Test
+    void concurrentBookingsInDifferentSlotsCommitBothQueueClaims() throws Exception {
+        long otherSlot = insert("INSERT INTO popup_slots(popup_id,starts_at,ends_at,capacity,booked_count) "
+                + "SELECT popup_id,DATE_ADD(starts_at, INTERVAL 1 HOUR),DATE_ADD(ends_at, INTERVAL 1 HOUR),2,0 "
+                + "FROM popup_slots WHERE id=?", slot);
+        String firstToken = ready(member).path("entryToken").asString();
+        String secondToken = ready(other).path("entryToken").asString();
+        success(start(member, popup, firstToken), 200, "ENTRY_STARTED");
+        success(start(other, popup, secondToken), 200, "ENTRY_STARTED");
+
+        var arrivals = new AtomicInteger();
+        var bookedSlots = concurrently(2, () -> {
+            boolean first = arrivals.getAndIncrement() == 0;
+            var response = first ? book(member, firstToken, UUID.randomUUID().toString(), slot)
+                    : book(other, secondToken, UUID.randomUUID().toString(), otherSlot);
+            return expect(response, 201, "RESERVATION_CONFIRMED").path("data").path("slotId").asLong();
+        });
+
+        assertEquals(List.of(slot, otherSlot), bookedSlots.stream().sorted().toList());
+        assertEquals(1, claims(member, "COMMITTED"));
+        assertEquals(1, claims(other, "COMMITTED"));
+        assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
+        assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", otherSlot));
+        assertEquals(2, scalar("SELECT COUNT(*) FROM reservations WHERE popup_id=?", popup));
+    }
+
+    @Test
     void databaseRollbackClearsTheClaimAndAllowsTheSameKeyToRetry() throws Exception {
         String token = ready(member).path("entryToken").asString();
         success(start(member, popup, token), 200, "ENTRY_STARTED");
@@ -218,6 +273,288 @@ class ReservationQueueIntegrationTests extends QueueWorkflowSupport {
         assertEquals(1, scalar("SELECT COUNT(*) FROM reservations WHERE user_id=? AND popup_id=?", member, popup));
         assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
         assertEquals(1, claims(member, "COMMITTED")); assertEquals(0, claims(member, "PENDING"));
+    }
+
+    @Test
+    void interruptedBeforeMysqlRegistrationReleasesExactlyOneSlotAndRejectsDelayedRegistration() throws Exception {
+        var entry = ready(member);
+        String token = entry.path("entryToken").asString();
+        success(start(member, popup, token), 200, "ENTRY_STARTED");
+        String generation = generationMarker();
+        String key = UUID.randomUUID().toString();
+
+        try (var interrupted = ClaimProxy.interrupt(false)) {
+            expect(book(member, token, key, slot), 503, "SERVICE_BUSY");
+            String registration = interrupted.body.get(5, TimeUnit.SECONDS);
+            assertEquals(0, claims(member, "PENDING"));
+            assertEquals(1L, servers().redis("SCARD", "{popeye-queue}:" + generation + ":active"));
+
+            CLOCK.set(NOW.plusSeconds(20));
+            var otherEntry = ready(other);
+            success(start(other, popup, otherEntry.path("entryToken").asString()), 200, "ENTRY_STARTED");
+            long waiting = user();
+            long extra = user();
+            ticket(waiting);
+            ticket(extra);
+
+            CLOCK.set(NOW.plusSeconds(300));
+            for (int attempt = 0; attempt < 2; attempt++) {
+                tick();
+                state(member, popup, "ENTRY_EXPIRED");
+                state(waiting, popup, "QUEUE_READY");
+                state(extra, popup, "QUEUE_WAITING");
+                assertEquals(2L, servers().redis("SCARD", "{popeye-queue}:" + generation + ":active"));
+                assertEquals(503, internal("claims", registration).statusCode());
+            }
+            expect(book(member, token, key, slot), 403, "ENTRY_EXPIRED");
+            assertEquals(0, claims(member, "PENDING"));
+            assertEquals(0, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
+
+            CLOCK.set(NOW.plusSeconds(4 * 86400));
+            tick();
+            assertEquals(0L, servers().redis("EXISTS", "{popeye-queue}:" + generation + ":tickets:" + popup));
+        }
+    }
+
+    @Test
+    void mysqlRegistrationWithLostResponseExpiresAndOldFailureCannotClearARetry() throws Exception {
+        String token = ready(member).path("entryToken").asString();
+        success(start(member, popup, token), 200, "ENTRY_STARTED");
+        String key = UUID.randomUUID().toString();
+
+        try (var interrupted = ClaimProxy.interrupt(true)) {
+            expect(book(member, token, key, slot), 503, "SERVICE_BUSY");
+            String registration = interrupted.body.get(5, TimeUnit.SECONDS);
+            var original = JSON.readTree(registration);
+            try {
+                assertEquals(1, claims(member, "PENDING"));
+                CLOCK.set(NOW.plusSeconds(29));
+                tick();
+                assertEquals(1, claims(member, "PENDING"));
+
+                CLOCK.set(NOW.plusSeconds(30));
+                tick();
+                assertEquals(1, claims(member, "FAILED"));
+                assertEquals(503, internal("claims", registration).statusCode());
+                String delayedBegin = JSON.writeValueAsString(Map.of("memberId", member, "popupId", popup,
+                        "entryToken", token, "requestKey", key, "receivedAt", NOW));
+                assertEquals(503, queueInternal("begin", delayedBegin).statusCode());
+
+                String retry = (String) invoke("queueReservationLifecycle", "beginReservation",
+                        member, popup, token, key, CLOCK.instant());
+                assertNotEquals(retry, original.path("claimId").asString());
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    assertEquals(200, queueInternal("failed", registration).statusCode());
+                    tick();
+                }
+                assertEquals(retry, invoke("queueReservationLifecycle", "beginReservation",
+                        member, popup, token, key, CLOCK.instant()));
+                expect(book(member, token, key, slot), 201, "RESERVATION_CONFIRMED");
+                assertEquals(1, claims(member, "COMMITTED"));
+                assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
+            } finally {
+                failPendingClaims();
+            }
+        }
+    }
+
+    @Test
+    void aRegistrationResponseDeliveredAfterTheProcessingDeadlineCannotCommit() throws Exception {
+        String token = startedToken();
+        String key = UUID.randomUUID().toString();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor();
+             var delayed = ClaimProxy.delayResponse()) {
+            var response = executor.submit(() -> book(member, token, key, slot));
+            delayed.body.get(5, TimeUnit.SECONDS);
+            try {
+                assertEquals(1, claims(member, "PENDING"));
+                CLOCK.set(NOW.plusSeconds(30));
+                delayed.releaseResponse();
+                expect(response.get(5, TimeUnit.SECONDS), 503, "SERVICE_BUSY");
+                assertEquals(1, claims(member, "FAILED"));
+                assertEquals(0, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
+                assertEquals(0, scalar("SELECT COUNT(*) FROM reservations WHERE user_id=? AND popup_id=?", member, popup));
+            } finally {
+                failPendingClaims();
+            }
+        }
+    }
+
+    @Test
+    void aWriterHoldingTheClaimLockCanFinishAfterTheProcessingDeadline() throws Exception {
+        String token = startedToken();
+        String key = UUID.randomUUID().toString();
+        String pause = "queue-test-pause-" + member;
+        String writing = "queue-test-writing-" + member;
+        try (var connection = servers().connection(); var statement = connection.createStatement();
+             var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            statement.execute("DO GET_LOCK('" + pause + "', 0)");
+            statement.execute("""
+                    CREATE TRIGGER hold_reservation_test BEFORE INSERT ON reservations FOR EACH ROW
+                    BEGIN
+                        DO GET_LOCK('%s', 0);
+                        DO GET_LOCK('%s', 10);
+                        DO RELEASE_LOCK('%s');
+                        DO RELEASE_LOCK('%s');
+                    END
+                    """.formatted(writing, pause, pause, writing));
+            var response = executor.submit(() -> book(member, token, key, slot));
+            try {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (scalar("SELECT IS_USED_LOCK(?) IS NULL", writing) == 1) {
+                    assertTrue(System.nanoTime() < deadline, "Writer did not reach the reservation insert");
+                    Thread.sleep(10);
+                }
+                CLOCK.set(NOW.plusSeconds(30));
+                tick();
+                assertEquals(1, claims(member, "PENDING"));
+                assertEquals(0, claims(member, "FAILED"));
+
+                statement.execute("DO RELEASE_LOCK('" + pause + "')");
+                expect(response.get(5, TimeUnit.SECONDS), 201, "RESERVATION_CONFIRMED");
+                tick();
+                assertEquals(1, claims(member, "COMMITTED"));
+                assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
+            } finally {
+                statement.execute("DO RELEASE_LOCK('" + pause + "')");
+                statement.execute("DROP TRIGGER hold_reservation_test");
+                failPendingClaims();
+            }
+        }
+    }
+
+    @Test
+    void manualRecoverySettlesExpiredMysqlOnlyClaimWhileRedisIsUnavailable() throws Exception {
+        String token = ready(member).path("entryToken").asString();
+        success(start(member, popup, token), 200, "ENTRY_STARTED");
+        String key = UUID.randomUUID().toString();
+        invoke("queueReservationLifecycle", "beginReservation", member, popup, token, key, CLOCK.instant());
+        String generation = generationMarker();
+        assertEquals(1, claims(member, "PENDING"));
+
+        servers().loseRedis();
+        servers().stopRedis();
+        try {
+            assertEquals(503, internal("recover", "{}").statusCode());
+            assertEquals(1, claims(member, "PENDING"));
+
+            CLOCK.set(NOW.plusSeconds(30));
+            var recovered = internal("recover", "{}");
+            assertEquals(200, recovered.statusCode(), recovered.body());
+            assertEquals(0, claims(member, "PENDING"));
+            assertEquals(1, claims(member, "FAILED"));
+        } finally {
+            servers().startRedis();
+            failPendingClaims();
+            resume();
+        }
+
+        assertNotEquals(generation, generationMarker());
+        state(member, popup, "NOT_QUEUED");
+        expect(book(member, token, key, slot), 403, "NOT_ENTERED");
+        expect(book(member, startedToken(), key, slot), 201, "RESERVATION_CONFIRMED");
+    }
+
+    private String startedToken() throws Exception {
+        String token = ready(member).path("entryToken").asString();
+        success(start(member, popup, token), 200, "ENTRY_STARTED");
+        return token;
+    }
+
+    private String generationMarker() throws Exception {
+        return (String) servers().redis("GET", "{popeye-queue}:generation");
+    }
+
+    private HttpResponse<String> internal(String operation, String body) throws Exception {
+        return core("POST", "/internal/queue/" + operation, 0,
+                Map.of("X-Internal-Secret", "queue-contract-test-only", "Content-Type", "application/json"), body);
+    }
+
+    private HttpResponse<String> queueInternal(String operation, String body) throws Exception {
+        var uri = URI.create("http://127.0.0.1:" + servers().queuePort + "/internal/queue/reservations/" + operation);
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5))
+                .header("X-Internal-Secret", "queue-contract-test-only").header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void failPendingClaims() throws Exception {
+        try (var connection = servers().connection(); var statement = connection.prepareStatement(
+                "UPDATE queue_reservation_claims SET status='FAILED' WHERE member_id=? AND status='PENDING'")) {
+            statement.setLong(1, member);
+            statement.executeUpdate();
+        }
+    }
+
+    /** Forwards real requests and withholds only the selected claim response until the caller times out. */
+    private static final class ClaimProxy implements AutoCloseable {
+        private static final AtomicReference<ClaimProxy> NEXT = new AtomicReference<>();
+        private static final HttpServer SERVER = start();
+        private final CompletableFuture<String> body = new CompletableFuture<>();
+        private final CompletableFuture<Boolean> release = new CompletableFuture<>();
+        private final boolean forward;
+
+        private ClaimProxy(boolean forward) { this.forward = forward; }
+
+        static ClaimProxy interrupt(boolean forward) { return install(forward); }
+        static ClaimProxy delayResponse() { return install(true); }
+
+        private static ClaimProxy install(boolean forward) {
+            var proxy = new ClaimProxy(forward);
+            assertTrue(NEXT.compareAndSet(null, proxy));
+            return proxy;
+        }
+
+        private static HttpServer start() {
+            try {
+                var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+                var executor = Executors.newVirtualThreadPerTaskExecutor();
+                server.setExecutor(executor);
+                var http = HttpClient.newHttpClient();
+                server.createContext("/", exchange -> {
+                    try (exchange) {
+                        var uri = exchange.getRequestURI();
+                        byte[] requestBody = exchange.getRequestBody().readAllBytes();
+                        var interruption = uri.getPath().equals("/internal/queue/claims") ? NEXT.getAndSet(null) : null;
+                        if (interruption != null && !interruption.forward) {
+                            interruption.body.complete(new String(requestBody, StandardCharsets.UTF_8));
+                            interruption.release.orTimeout(15, TimeUnit.SECONDS).join();
+                        } else {
+                            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + servers().corePort + uri))
+                                    .timeout(Duration.ofSeconds(5)).header("X-Internal-Secret", "queue-contract-test-only")
+                                    .header("Content-Type", "application/json")
+                                    .method(exchange.getRequestMethod(), requestBody.length == 0
+                                            ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(requestBody));
+                            var response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+                            if (interruption != null) {
+                                if (response.statusCode() != 200) {
+                                    interruption.body.completeExceptionally(new IOException("Claim registration returned " + response.statusCode()));
+                                    return;
+                                }
+                                interruption.body.complete(new String(requestBody, StandardCharsets.UTF_8));
+                                if (!interruption.release.orTimeout(15, TimeUnit.SECONDS).join()) return;
+                            }
+                            exchange.sendResponseHeaders(response.statusCode(), response.body().length == 0 ? -1 : response.body().length);
+                            exchange.getResponseBody().write(response.body());
+                        }
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                server.start();
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> { server.stop(0); executor.shutdownNow(); }));
+                return server;
+            } catch (IOException exception) {
+                throw new IllegalStateException(exception);
+            }
+        }
+
+        void releaseResponse() { release.complete(true); }
+
+        @Override public void close() {
+            NEXT.compareAndSet(this, null);
+            release.complete(false);
+        }
     }
 
     private long claims(long user, String status) throws Exception {

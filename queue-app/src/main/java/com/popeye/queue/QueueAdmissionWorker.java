@@ -1,6 +1,7 @@
 package com.popeye.queue;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -28,20 +29,19 @@ public class QueueAdmissionWorker {
         if (!control.path("running").asBoolean()) throw QueueFailure.busy();
         String generation = control.path("generation").asString();
         var entries = store.execute(generation, "active", 0, 0, clock.instant(), Map.of()).path("entries");
-        if (entries.isArray() && !entries.isEmpty()) {
-            for (var resolution : core.post("reconcile", entries)) {
-                long memberId = resolution.path("memberId").asLong();
-                long popupId = resolution.path("popupId").asLong();
-                String ticketId = resolution.path("ticketId").asString();
-                String entryId = resolution.path("entryId").asString();
-                if (resolution.path("reservationId").isString()) {
-                    store.execute(generation, "complete", memberId, popupId, clock.instant(),
-                            Map.of("ticketId", ticketId, "entryId", entryId,
-                                    "reservationId", resolution.path("reservationId").asString()));
-                } else if (resolution.path("failedClaimId").isString()) {
-                    store.execute(generation, "failClaim", memberId, popupId, clock.instant(),
-                            Map.of("ticketId", ticketId, "entryId", entryId, "claimId", resolution.path("failedClaimId").asString()));
-                }
+        // Send even an empty candidate list so MySQL-only claims can expire.
+        for (var resolution : core.post("reconcile", entries.isArray() ? entries : List.of())) {
+            long memberId = resolution.path("memberId").asLong();
+            long popupId = resolution.path("popupId").asLong();
+            String ticketId = resolution.path("ticketId").asString();
+            String entryId = resolution.path("entryId").asString();
+            if (resolution.path("reservationId").isString()) {
+                store.execute(generation, "complete", memberId, popupId, clock.instant(),
+                        Map.of("ticketId", ticketId, "entryId", entryId,
+                                "reservationId", resolution.path("reservationId").asString()));
+            } else if (resolution.path("failedClaimId").isString()) {
+                store.execute(generation, "failClaim", memberId, popupId, clock.instant(),
+                        Map.of("ticketId", ticketId, "entryId", entryId, "claimId", resolution.path("failedClaimId").asString()));
             }
         }
         store.execute(generation, "worker", 0, 0, clock.instant(), Map.of());

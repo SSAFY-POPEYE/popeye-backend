@@ -35,14 +35,16 @@ class ReservationWriter {
         this.queueControl = queueControl;
     }
 
-    @Transactional(isolation = Isolation.SERIALIZABLE, rollbackFor = Exception.class)
+    // Use nonlocking reservation lookups for missing keys. The member, slot and claim rows
+    // are locked explicitly, and the database still enforces unique reservation keys.
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public Outcome confirm(Command command, Optional<UUID> ticket, Optional<Claim> claim) {
         // Serialize requests for one member even when they select different slots.
         if (!reservations.lockMember(command.memberId())) {
             throw new Failure(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "로그인이 필요해요.");
         }
 
-        // Acquire the slot lock before querying absent reservation keys under SERIALIZABLE.
+        // Lock the selected slot through the inventory update and reservation insert.
         var slot = ticket.flatMap(ignored -> popups.lockReservationSlot(
                 command.popupId(), command.slotId(), command.receivedAt()));
         var replay = reservations.findByKey(command.memberId(), command.key());
