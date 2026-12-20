@@ -20,9 +20,10 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = {"popeye.report.prometheus-url=false", "popeye.report.ai-url="})
 @AutoConfigureMockMvc
 @Transactional
 class AdminReportDetailApiTests {
@@ -179,6 +180,22 @@ class AdminReportDetailApiTests {
         detail(member("ADMIN"), id).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("reportId"));
+    }
+
+    @Test
+    void disabledWorkerLeavesAFailedReportUntouchedAndReturns503() throws Exception {
+        long admin = member("ADMIN");
+        long id = report("FAILED", METRICS, null, 0);
+        var before = jdbc.sql("SELECT * FROM admin_reports WHERE id = ?").param(id).query().singleRow();
+
+        mvc.perform(post("/api/admin/reports/{reportId}/ai-analysis", id)
+                        .header("Authorization", "Bearer " + tokens.issue(admin)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "1"))
+                .andExpect(jsonPath("$.code").value("SERVICE_BUSY"));
+
+        assertEquals(before, jdbc.sql("SELECT * FROM admin_reports WHERE id = ?").param(id).query().singleRow());
+        verifyNoInteractions(reportHttp);
     }
 
     @Test

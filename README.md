@@ -142,6 +142,8 @@ Flyway V14로 숫자 표, AI 해석과 상태, 생성 요청의 멱등 키를 �
 
 API-21 관리자 리포트 상세(`GET /api/admin/reports/{reportId}`)는 Swagger `admin` 그룹에서 확인할 수 있습니다. 관리자 Bearer JWT로 저장된 리포트, 집계표, AI 상태를 조회합니다. 지표가 없는 열은 `null`이며 집계표가 없는 기존 리포트는 `metrics.rows: []`를 반환합니다. AI 해석과 근거 불일치 판정은 완료된 해석에서 제공합니다. 잘못된 ID는 `400 VALIDATION_FAILED`, 없는 리포트는 `404 REPORT_NOT_FOUND`입니다. 조회 응답은 `Cache-Control: no-store`를 사용합니다.
 
+API-22 AI 해석 다시 받기(`POST /api/admin/reports/{reportId}/ai-analysis`)는 관리자 Bearer JWT를 사용합니다. `202 ADMIN_REPORT_AI_STARTED`의 상태는 `ANALYZING`이며, 같은 리포트를 분석하는 동안 다시 요청하면 기존 작업을 이어갑니다. 기존 메모와 숫자 표를 사용하고, 완료 상태는 API-19 또는 API-21에서 조회합니다. 집계표가 없는 기존 리포트는 `422 REPORT_NO_METRICS`를 반환합니다. Prometheus 연결 없이도 `REPORT_AI_URL`과 `REPORT_AI_MODEL`을 설정하면 저장된 리포트의 재분석을 처리할 수 있습니다. 분석 작업자가 비활성화된 환경에서는 리포트 상태를 유지하고 503을 반환합니다.
+
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common`, `admin` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.
