@@ -20,6 +20,12 @@ server:
 popeye:
   queue:
     core-base-url: "${QUEUE_CORE_BASE_URL:}"
+    core-client:
+      max-connections-per-route: "${QUEUE_CORE_CLIENT_MAX_CONNECTIONS_PER_ROUTE:200}"
+      connection-request-timeout: "${QUEUE_CORE_CLIENT_CONNECTION_REQUEST_TIMEOUT:1s}"
+      connect-timeout: "${QUEUE_CORE_CLIENT_CONNECT_TIMEOUT:2s}"
+      response-timeout: "${QUEUE_CORE_CLIENT_RESPONSE_TIMEOUT:3s}"
+      idle-timeout: "${QUEUE_CORE_CLIENT_IDLE_TIMEOUT:10s}"
     internal-secret: "${QUEUE_INTERNAL_SECRET:}"
     global-capacity: "${QUEUE_GLOBAL_CAPACITY:0}"
     popup-capacity: "${QUEUE_POPUP_CAPACITY:0}"

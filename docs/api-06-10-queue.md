@@ -103,6 +103,11 @@ queue-app은 시작할 때 `queue.lua`를 UTF-8 문자열로 한 번 읽어 메�
 | --- | --- |
 | QUEUE_INTERNAL_SECRET | core·queue / 동일한 서비스 인증 비밀값. 기본은 비어 있어 내부 접근 거절 |
 | QUEUE_CORE_BASE_URL | queue / core 내부 주소 |
+| QUEUE_CORE_CLIENT_MAX_CONNECTIONS_PER_ROUTE | queue / core 연결 풀의 대상별·전체 최대 연결. 기본 200 |
+| QUEUE_CORE_CLIENT_CONNECTION_REQUEST_TIMEOUT | queue / 풀 획득 대기. 기본 1s, 초과 시 기존 SERVICE_BUSY |
+| QUEUE_CORE_CLIENT_CONNECT_TIMEOUT | queue / 연결 제한. 기본 2s |
+| QUEUE_CORE_CLIENT_RESPONSE_TIMEOUT | queue / 응답·소켓 읽기 제한. 기본 3s |
+| QUEUE_CORE_CLIENT_IDLE_TIMEOUT | queue / 유휴 연결 정리 기준. 기본 10s |
 | QUEUE_CLAIM_PROCESSING_SECONDS | core / 클레임 최초 접수부터의 처리 기한. 기본 30초, 양의 정수 |
 | QUEUE_GLOBAL_CAPACITY | queue / G. 운영 수치 미정 |
 | QUEUE_POPUP_CAPACITY | queue / C. 운영 수치 미정 |
@@ -121,3 +126,9 @@ API-11은 입장 후 타이머 시작 전에도 조회할 수 있다. API-12는 
 예약 트랜잭션 실패 시 MySQL에서 선점을 실패 처리하고 queue에 알린다. 통지가 유실돼도 작업자가 MySQL의 확정·실패 상태를 확인해 반영한다. 운영자 권한 분리·실제 Nginx 캐시·폭주 트래픽·성능 목표는 별도 검증 범위다.
 
 부하 시험 도구 `load-tests/loadtest.py`의 `retire`는 `queue.lua`의 `{popeye-queue}:<generation>:` 키와 `active`·팝업별 `active`·`deadlines`의 `popupId|ticketId` 연결 형식에 의존한다. Redis 구조를 변경할 때 도구의 정리·사후 검증도 함께 확인한다. 이 정리는 전용 시험 팝업에만 적용하며 서비스의 운영 복구 API를 대신하지 않는다.
+
+### core 내부 HTTP 연결 풀
+
+queue의 core 내부 호출은 Spring Boot가 버전을 관리하는 Apache HttpClient 5 연결 풀을 사용한다. `popeye.queue.core-client.*` 설정은 위 환경변수로 공급한다. 자동 재시도는 비활성화되어 응답을 받지 못한 POST를 클라이언트가 다시 전송하지 않는다. 앱 종료 시 연결 풀과 유휴 연결 정리 스레드를 닫는다. 기본 유휴 정리 기준 10초는 현재 core 설정의 Tomcat keep-alive 60초보다 짧으며, 배포 환경에서 core의 값을 더 짧게 바꾸면 유휴 기준도 그에 맞춰 조정해야 한다.
+
+신·구 앱의 API와 Redis 형식은 같아 혼합 배포가 가능하다. 이 변경을 원복하면 JDK 클라이언트로 돌아간다. 부하 시험 하네스에서 `-Dhttp.maxConnections`를 지정했다면 원복 시 해당 하네스 옵션도 함께 복구한다. 저장소의 운영 배포 설정에는 이 옵션이 없으며, 해당 JVM 옵션은 새 Apache 연결 풀의 크기를 제어하지 않는다.
