@@ -37,6 +37,7 @@ class HttpAuthenticationConfiguration {
         var protectedRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/members/me/reservations"), paths.matcher(HttpMethod.GET, "/reservations/{id}"),
                 paths.matcher(HttpMethod.GET, "/admin/reports"),
+                paths.matcher(HttpMethod.GET, "/admin/reports/{reportId}"),
                 paths.matcher(HttpMethod.POST, "/admin/reports"),
                 paths.matcher(HttpMethod.GET, "/host/popups"), paths.matcher(HttpMethod.POST, "/host/popups"),
                 paths.matcher(HttpMethod.GET, "/host/popups/{id}"),

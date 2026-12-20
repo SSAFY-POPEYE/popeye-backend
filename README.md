@@ -140,6 +140,8 @@ PromQL 결과의 각 시계열은 `report_metric` 라벨에 API 명세의 값 �
 
 Flyway V14로 숫자 표, AI 해석과 상태, 생성 요청의 멱등 키를 저장합니다. 생성에 성공하면 `201`과 `ANALYZING`을 반환합니다. 응답 처리 후 작업자가 저장된 표와 메모를 AI에 전달합니다. 연결 종료로 완료 처리를 받지 못한 리포트도 저장 후 처리됩니다. AI 응답의 총 제한 시간은 60초이며 형식 오류는 한 번 재시도합니다. AI 오류 시 숫자 표를 보존하고 `FAILED`로 기록합니다. 설정 예시는 [Prometheus HTTP API](https://prometheus.io/docs/prometheus/latest/querying/api/)와 [Chat Completions API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)를 참고하세요.
 
+API-21 관리자 리포트 상세(`GET /api/admin/reports/{reportId}`)는 Swagger `admin` 그룹에서 확인할 수 있습니다. 관리자 Bearer JWT로 저장된 리포트, 집계표, AI 상태를 조회합니다. 지표가 없는 열은 `null`이며 집계표가 없는 기존 리포트는 `metrics.rows: []`를 반환합니다. AI 해석과 근거 불일치 판정은 완료된 해석에서 제공합니다. 잘못된 ID는 `400 VALIDATION_FAILED`, 없는 리포트는 `404 REPORT_NOT_FOUND`입니다. 조회 응답은 `Cache-Control: no-store`를 사용합니다.
+
 문서의 공통 제목·설명은 `OpenApiConfig`의 `OpenAPI` 빈에서, 도메인별 경로는 각각의 `GroupedOpenApi` 빈에서 관리합니다. Swagger UI에는 등록한 `auth`, `popup`, `reservation`, `common`, `admin` 그룹이 표시됩니다. 기본 `/v3/api-docs` 문서는 비활성화합니다.
 
 Swagger도 기존 핵심 앱 안에서 실행되므로 DB와 필수 JWT 키·유효기간·동시 처리 한도 설정이 필요합니다. 실행 환경은 [API-02 필수 설정](docs/api-02-login.md#필수-실행-설정)을 참고합니다. Swagger 추가로 운영 설정 기본값을 정하지 않습니다.

@@ -1,11 +1,5 @@
 package com.popeye.backend.report;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.List;
 
 import com.popeye.backend.report.AdminReportListResponse.AiStatus;
@@ -16,10 +10,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import static com.popeye.backend.report.AdminReportTimes.seoulTime;
+
 @Service
 class AdminReportListService {
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-
     private final JdbcClient jdbc;
 
     AdminReportListService(JdbcClient jdbc) {
@@ -43,10 +37,5 @@ class AdminReportListService {
                 .list();
         return new AdminReportListResponse("ADMIN_REPORT_LIST",
                 new Data(items, page, size, totalElements, totalPages, (long) page + 1 < totalPages));
-    }
-
-    private static OffsetDateTime seoulTime(ResultSet row, String column) throws SQLException {
-        return row.getObject(column, LocalDateTime.class).atOffset(ZoneOffset.UTC)
-                .atZoneSameInstant(SEOUL).toOffsetDateTime();
     }
 }
