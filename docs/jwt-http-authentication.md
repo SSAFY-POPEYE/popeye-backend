@@ -32,7 +32,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 공개 API는 인증 헤더를 처리하지 않아 잘못되거나 만료된 토큰도 공개 동작에 영향을 주지 않는다. 메서드까지 구분하므로 GET /popups의 공개 규칙은 POST /popups에 적용되지 않는다. 미분류 경로는 익명 요청 401, 유효한 토큰이 있는 요청 403으로 거절한다.
 
-core-app의 GET Swagger UI·OpenAPI 문서 경로와 두 앱의 GET /actuator/health 및 하위 상태 경로는 앱 인증에서 공개한다. 운영 경계에서의 문서·Actuator 노출 정책은 별도로 관리한다.
+core-app의 GET Swagger UI·OpenAPI 문서 경로와 두 앱의 GET /actuator/health 및 하위 상태 경로, GET /actuator/prometheus는 앱 인증에서 공개한다. /actuator/prometheus는 배포 내부망의 Prometheus 수집용이다. 운영 경계에서의 문서·Actuator 노출 정책은 별도로 관리한다.
 
 이 목록은 인증 정책이며 아직 없는 업무 컨트롤러를 구현하지 않는다. 제공 테스트의 보호 API 응답은 테스트 전용 컨트롤러가 인증 전달을 관찰한 결과다.
 

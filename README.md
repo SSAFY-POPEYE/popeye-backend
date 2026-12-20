@@ -138,6 +138,8 @@ API-20 리포트 생성(`POST /api/admin/reports`)은 관리자 Bearer JWT와 UU
 
 PromQL 결과의 각 시계열은 `report_metric` 라벨에 API 명세의 값 이름을 넣습니다. 예를 들어 티켓 카운터가 `popeye_ticket_requests_total`이면 `label_replace(sum(increase(popeye_ticket_requests_total[%WINDOW%])), "report_metric", "ticketRequests", "__name__", ".*")`를 사용하고, 나머지 지표의 식은 `or`로 연결합니다. 실제 카운터·게이지 이름과 집계식은 배포 환경의 모니터링 설정을 따릅니다. 집계 결과는 최대 60줄이고 값이 없는 지표는 `null`입니다. 전체 구간에 자료가 없으면 422, 설정이 없거나 지표 조회가 실패하면 502를 반환합니다. 이 경우 리포트는 생성되지 않으며 502의 재시도에 동일한 키를 사용할 수 있습니다.
 
+두 앱은 `GET /actuator/prometheus`로 HTTP 요청 히스토그램, DB 연결 풀, Redis 명령 지연 지표를 내보냅니다. 이 지표로 만든 조회식과 지표별 계산 방식은 [관리자 리포트 지표 수집](docs/admin-report-prometheus.md)을 참고합니다.
+
 Flyway V14로 숫자 표, AI 해석과 상태, 생성 요청의 멱등 키를 저장합니다. 생성에 성공하면 `201`과 `ANALYZING`을 반환합니다. 응답 처리 후 작업자가 저장된 표와 메모를 AI에 전달합니다. 연결 종료로 완료 처리를 받지 못한 리포트도 저장 후 처리됩니다. AI 응답의 총 제한 시간은 60초이며 형식 오류는 한 번 재시도합니다. AI 오류 시 숫자 표를 보존하고 `FAILED`로 기록합니다. 설정 예시는 [Prometheus HTTP API](https://prometheus.io/docs/prometheus/latest/querying/api/)와 [Chat Completions API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)를 참고하세요.
 
 API-21 관리자 리포트 상세(`GET /api/admin/reports/{reportId}`)는 Swagger `admin` 그룹에서 확인할 수 있습니다. 관리자 Bearer JWT로 저장된 리포트, 집계표, AI 상태를 조회합니다. 지표가 없는 열은 `null`이며 집계표가 없는 기존 리포트는 `metrics.rows: []`를 반환합니다. AI 해석과 근거 불일치 판정은 완료된 해석에서 제공합니다. 잘못된 ID는 `400 VALIDATION_FAILED`, 없는 리포트는 `404 REPORT_NOT_FOUND`입니다. 조회 응답은 `Cache-Control: no-store`를 사용합니다.

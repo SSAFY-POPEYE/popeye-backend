@@ -35,7 +35,9 @@ class HttpAuthenticationConfiguration {
         var publicRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/popups/{id}/queue/status"),
                 operationalPaths.matcher(HttpMethod.GET, "/actuator/health"),
-                operationalPaths.matcher(HttpMethod.GET, "/actuator/health/**"));
+                operationalPaths.matcher(HttpMethod.GET, "/actuator/health/**"),
+                // Scraped by Prometheus inside the deployment network; the public proxy blocks /actuator.
+                operationalPaths.matcher(HttpMethod.GET, "/actuator/prometheus"));
         var protectedRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/popups/{id}/me"),
                 paths.matcher(HttpMethod.POST, "/popups/{id}/queue/tickets"),

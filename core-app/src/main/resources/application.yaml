@@ -12,6 +12,19 @@ spring:
       host: "${REDIS_HOST:127.0.0.1}"
       port: "${REDIS_PORT:6379}"
 
+# Prometheus scrapes these metrics for the admin report; keep other endpoints closed.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: "${spring.application.name}"
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
 springdoc:
   # Each GroupedOpenApi owns its paths; keep ungrouped API discovery disabled.
   enable-default-api-docs: false

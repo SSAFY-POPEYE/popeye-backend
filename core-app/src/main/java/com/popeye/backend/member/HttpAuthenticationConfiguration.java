@@ -33,7 +33,9 @@ class HttpAuthenticationConfiguration {
                 operationalPaths.matcher(HttpMethod.GET, "/swagger-ui/**"),
                 operationalPaths.matcher(HttpMethod.GET, "/v3/api-docs/**"),
                 operationalPaths.matcher(HttpMethod.GET, "/actuator/health"),
-                operationalPaths.matcher(HttpMethod.GET, "/actuator/health/**"));
+                operationalPaths.matcher(HttpMethod.GET, "/actuator/health/**"),
+                // Scraped by Prometheus inside the deployment network; the public proxy blocks /actuator.
+                operationalPaths.matcher(HttpMethod.GET, "/actuator/prometheus"));
         var protectedRoutes = new OrRequestMatcher(
                 paths.matcher(HttpMethod.GET, "/members/me/reservations"), paths.matcher(HttpMethod.GET, "/reservations/{id}"),
                 paths.matcher(HttpMethod.GET, "/admin/reports"),
