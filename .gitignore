@@ -38,4 +38,6 @@ out/
 
 ### Deployment secrets ###
 deploy/.env
+deploy/mysql.env
+deploy/redis.env
 deploy/secrets/
