@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Start the production container stack with disposable inputs and check its public boundary.
+"""Start the production container stacks with disposable inputs and check their boundaries.
+
+Production runs three servers: the app server (deploy/compose.app.yaml), the MySQL server
+(deploy/compose.mysql.yaml) and the Redis server (deploy/compose.redis.yaml). This check starts all
+three on one Docker host; the app stack reaches the data stacks through their published ports, as it
+reaches the private IPs of the data servers in production.
 
 Run from the repository root: python3 scripts/deploy/check_prod_stack.py [--keep]
 The script generates throwaway keys and secrets. They are not production values.
@@ -18,21 +23,46 @@ import urllib.error
 import urllib.request
 import uuid
 
-COMPOSE_FILE = os.path.join("deploy", "compose.prod.yaml")
-PROJECT = "popeye-deploy-check"
 HTTP_PORT = int(os.environ.get("DEPLOY_CHECK_HTTP_PORT", "18080"))
+MYSQL_PORT = int(os.environ.get("DEPLOY_CHECK_MYSQL_PORT", "13306"))
+REDIS_PORT = int(os.environ.get("DEPLOY_CHECK_REDIS_PORT", "16379"))
+# Stands in for the private IP each data server binds its port to.
+BIND_ADDRESS = "127.0.0.1"
+# How the app containers reach the data servers' published ports on this Docker host.
+DATA_HOST = "host.docker.internal"
 ROOT = f"http://127.0.0.1:{HTTP_PORT}"
-# Only the reverse proxy may publish a host port.
-PUBLIC_SERVICES = {"nginx"}
-APP_SERVICES = {"core-app", "queue-app", "mysql", "redis", "nginx", "prometheus"}
+
+# name -> compose file, project, services that must run, {service: the only host port it may publish}
+STACKS = {
+    "mysql": (os.path.join("deploy", "compose.mysql.yaml"), "popeye-check-mysql",
+              {"mysql"}, {"mysql": MYSQL_PORT}),
+    "redis": (os.path.join("deploy", "compose.redis.yaml"), "popeye-check-redis",
+              {"redis"}, {"redis": REDIS_PORT}),
+    "app": (os.path.join("deploy", "compose.app.yaml"), "popeye-check-app",
+            {"core-app", "queue-app", "prometheus", "nginx"}, {"nginx": HTTP_PORT}),
+}
+# The data servers must stay reachable only through the addresses the app server is given.
+APP_REQUIRED_HOSTS = ("MYSQL_HOST", "REDIS_HOST")
 REPORT_QUERY_FILE = os.path.join("docs", "admin-report-prometheus.promql")
 SCRAPE_TARGETS = {"core-app:8080", "queue-app:8081"}
 
 
-def compose(env_file, *args, capture=False, check=True):
-    command = ["docker", "compose", "-p", PROJECT, "-f", COMPOSE_FILE, "--env-file", env_file, *args]
+def compose(stack, env_file, *args, capture=False, check=True, extra_files=()):
+    compose_file, project, _, _ = STACKS[stack]
+    files = [arg for path in (compose_file, *extra_files) for arg in ("-f", path)]
+    command = ["docker", "compose", "-p", project, *files, "--env-file", env_file, *args]
     return subprocess.run(command, check=check, text=True, encoding="utf-8", errors="replace",
                           capture_output=capture)
+
+
+def write_host_gateway_override(workdir):
+    # Docker Desktop resolves host.docker.internal by itself; Linux engines need the mapping.
+    override = os.path.join(workdir, "host-gateway.yaml")
+    with open(override, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("services:\n")
+        for service in ("core-app", "queue-app"):
+            handle.write(f"  {service}:\n    extra_hosts:\n      - \"{DATA_HOST}:host-gateway\"\n")
+    return override
 
 
 def write_inputs(workdir):
@@ -45,6 +75,11 @@ def write_inputs(workdir):
                     os.path.join(key_dir, "public.pem")], check=True, capture_output=True)
     values = {
         "HTTP_PORT": str(HTTP_PORT),
+        "BIND_ADDRESS": BIND_ADDRESS,
+        "MYSQL_HOST": DATA_HOST,
+        "MYSQL_PORT": str(MYSQL_PORT),
+        "REDIS_HOST": DATA_HOST,
+        "REDIS_PORT": str(REDIS_PORT),
         "JWT_KEY_DIR": key_dir.replace("\\", "/"),
         "MYSQL_PASSWORD": secrets.token_urlsafe(18),
         "MYSQL_ROOT_PASSWORD": secrets.token_urlsafe(18),
@@ -109,21 +144,37 @@ def expect(condition, message):
     print(f"ok - {message}", flush=True)
 
 
-def check_published_ports(env_file):
-    listing = compose(env_file, "ps", "--format", "json", capture=True).stdout
+def check_app_requires_data_hosts(env_file, workdir):
+    for name in APP_REQUIRED_HOSTS:
+        stripped = os.path.join(workdir, f"without-{name}.env")
+        with open(env_file, encoding="utf-8") as source, \
+                open(stripped, "w", encoding="utf-8", newline="\n") as target:
+            target.writelines(line for line in source if not line.startswith(f"{name}="))
+        result = compose("app", stripped, "config", "--quiet", capture=True, check=False)
+        expect(result.returncode != 0 and name in result.stderr,
+               f"app stack refuses to start without {name}")
+
+
+def check_published_ports(stack, env_file):
+    _, _, services, public = STACKS[stack]
+    listing = compose(stack, env_file, "ps", "--format", "json", capture=True).stdout
     rows = [json.loads(line) for line in listing.splitlines() if line.strip()]
     if len(rows) == 1 and isinstance(rows[0], list):
         rows = rows[0]
     running = {row["Service"] for row in rows}
-    expect(APP_SERVICES <= running, f"all services are running ({', '.join(sorted(APP_SERVICES))})")
+    expect(running == services, f"{stack} stack runs exactly {', '.join(sorted(services))} (got {sorted(running)})")
     for row in rows:
         published = [p for p in row.get("Publishers") or [] if p.get("PublishedPort")]
-        if row["Service"] in PUBLIC_SERVICES:
+        service = row["Service"]
+        if service in public:
             # IPv4 and IPv6 bindings of one port appear as separate entries.
-            expect({p["PublishedPort"] for p in published} == {HTTP_PORT},
-                   f"{row['Service']} publishes only port {HTTP_PORT}")
+            expect({p["PublishedPort"] for p in published} == {public[service]},
+                   f"{service} publishes only port {public[service]}")
+            if stack != "app":
+                expect({p.get("URL") for p in published} == {BIND_ADDRESS},
+                       f"{service} binds its port only to BIND_ADDRESS (got {sorted({p.get('URL') for p in published})})")
         else:
-            expect(not published, f"{row['Service']} publishes no host port")
+            expect(not published, f"{service} publishes no host port")
 
 
 def check_routes():
@@ -174,7 +225,7 @@ def check_prometheus_targets(env_file, deadline_seconds=90):
     deadline = time.monotonic() + deadline_seconds
     healthy = set()
     while time.monotonic() < deadline:
-        listing = compose(env_file, "exec", "-T", "prometheus", "wget", "-qO-",
+        listing = compose("app", env_file, "exec", "-T", "prometheus", "wget", "-qO-",
                           "http://127.0.0.1:9090/api/v1/targets", capture=True, check=False).stdout
         try:
             targets = json.loads(listing)["data"]["activeTargets"]
@@ -195,7 +246,7 @@ def check_admin_report(env_file):
         "gender": "UNDISCLOSED", "phone": "01000000000"})
     expect(status == 201, "admin fixture signs up")
     # Same manual promotion the deployment guide uses for the first ADMIN account.
-    compose(env_file, "exec", "-T", "mysql", "sh", "-c",
+    compose("mysql", env_file, "exec", "-T", "mysql", "sh", "-c",
             'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" '
             f"-e \"UPDATE users SET role='ADMIN' WHERE email='{email}'\"")
     status, _, text = request("POST", "/api/auth/login", json_data=account)
@@ -223,15 +274,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="leave the stack running after the check")
     args = parser.parse_args()
-    if not os.path.isfile(COMPOSE_FILE):
-        print(f"FAIL: {COMPOSE_FILE} is missing", file=sys.stderr)
+    missing = [compose_file for compose_file, _, _, _ in STACKS.values() if not os.path.isfile(compose_file)]
+    if missing:
+        print(f"FAIL: missing {', '.join(missing)}", file=sys.stderr)
         return 1
     workdir = tempfile.mkdtemp(prefix="popeye-deploy-check-")
     env_file = write_inputs(workdir)
+    override = write_host_gateway_override(workdir)
+    started = []
     try:
-        compose(env_file, "up", "-d", "--build", "--wait", "--wait-timeout", "240")
+        check_app_requires_data_hosts(env_file, workdir)
+        for stack in ("mysql", "redis"):
+            started.append(stack)
+            compose(stack, env_file, "up", "-d", "--wait", "--wait-timeout", "120")
+        started.append("app")
+        compose("app", env_file, "up", "-d", "--build", "--wait", "--wait-timeout", "240",
+                extra_files=(override,))
         wait_until_ready()
-        check_published_ports(env_file)
+        for stack in STACKS:
+            check_published_ports(stack, env_file)
         check_routes()
         check_prometheus_targets(env_file)
         check_admin_report(env_file)
@@ -239,11 +300,13 @@ def main():
         return 0
     except (AssertionError, subprocess.CalledProcessError) as failure:
         print(f"FAIL: {failure}", file=sys.stderr)
-        compose(env_file, "logs", "--tail", "80", check=False)
+        for stack in started:
+            compose(stack, env_file, "logs", "--tail", "60", check=False)
         return 1
     finally:
         if not args.keep:
-            compose(env_file, "down", "--volumes", check=False)
+            for stack in reversed(started):
+                compose(stack, env_file, "down", "--volumes", check=False)
             shutil.rmtree(workdir, ignore_errors=True)
 
 

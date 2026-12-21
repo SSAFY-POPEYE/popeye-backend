@@ -1,14 +1,23 @@
 # 운영 컨테이너 배포
 
-한 서버에서 core-app, queue-app, MySQL, Redis, Prometheus, Nginx를 Docker Compose로 실행한다. 외부에 여는 포트는 Nginx 하나다. 로컬 개발용 `compose.yaml`(고정 비밀번호, 개발 시드)은 운영에 쓰지 않는다.
+같은 VPC의 EC2 세 대에서 Docker Compose로 실행한다. 로컬 개발용 `compose.yaml`(고정 비밀번호, 개발 시드)은 운영에 쓰지 않는다.
+
+| 서버 | 실행하는 것 | 여는 포트 |
+| --- | --- | --- |
+| 앱 서버 | Nginx, core-app, queue-app, Prometheus | Nginx `HTTP_PORT`(CloudFront에서만) |
+| MySQL 서버 | MySQL 8.4 | `MYSQL_PORT`(앱 서버에서만) |
+| Redis 서버 | Redis 7.4 (AOF, `noeviction`) | `REDIS_PORT`(앱 서버에서만) |
 
 | 파일 | 역할 |
 | --- | --- |
 | `Dockerfile` | 두 앱 공통 이미지. `--build-arg APP=core-app` 또는 `APP=queue-app` |
-| `compose.prod.yaml` | 운영 스택. 필수 환경변수가 비면 시작하지 않는다 |
+| `compose.app.yaml` | 앱 서버 스택. `MYSQL_HOST`·`REDIS_HOST` 등 필수 환경변수가 비면 시작하지 않는다 |
+| `compose.mysql.yaml` | MySQL 서버 스택. 포트를 `BIND_ADDRESS`(서버 사설 IP)에만 연다 |
+| `compose.redis.yaml` | Redis 서버 스택. 포트를 `BIND_ADDRESS`(서버 사설 IP)에만 연다 |
 | `nginx/default.conf` | 공개 경로 분기와 내부 경로 차단 |
 | `prometheus/prometheus.yml` | 두 앱의 `/actuator/prometheus` 수집(5초 간격). 데이터는 7일 보관 |
-| `.env.example` | 운영 환경변수 목록. 서버에서 `deploy/.env`로 복사해 채운다 |
+| `.env.example` | 앱 서버 환경변수. 앱 서버에서 `deploy/.env`로 복사해 채운다 |
+| `mysql.env.example`, `redis.env.example` | 저장소 서버 환경변수. 각 서버에서 `deploy/mysql.env`, `deploy/redis.env`로 복사한다 |
 
 ## 공개 경로
 
@@ -20,8 +29,16 @@ API 경로를 추가하거나 바꾸면 `nginx/default.conf`의 queue 경로 정
 
 ## 서버 준비
 
-1. Docker Engine과 Compose 플러그인을 설치하고 저장소를 받는다.
-2. 운영 전용 JWT 키 쌍을 만든다. 앱은 uid 10001로 실행되므로 키 소유자를 맞춘다.
+1. 세 서버 모두 Docker Engine과 Compose 플러그인을 설치하고 저장소를 받는다.
+2. 보안 그룹을 나눈다. 저장소 서버는 Redis에 비밀번호가 없으므로 이 규칙이 유일한 접근 통제다.
+   - 앱 서버: `HTTP_PORT`는 CloudFront 접두사 목록에서만(아래 "프론트와 HTTPS" 5번), SSH는 팀 IP에서만.
+   - MySQL 서버: `MYSQL_PORT`는 앱 서버 보안 그룹에서만, SSH는 팀 IP에서만.
+   - Redis 서버: `REDIS_PORT`는 앱 서버 보안 그룹에서만, SSH는 팀 IP에서만.
+3. MySQL 서버에서 `cp deploy/mysql.env.example deploy/mysql.env && chmod 600 deploy/mysql.env` 후 채운다. `BIND_ADDRESS`는 그 서버의 사설 IP(`hostname -I`의 첫 값)이고, 비밀번호는 `openssl rand -base64 32`처럼 새로 만든다. Redis 서버도 `redis.env`로 같게 한다.
+
+나머지는 앱 서버에서 한다.
+
+1. 운영 전용 JWT 키 쌍을 만든다. 앱은 uid 10001로 실행되므로 키 소유자를 맞춘다.
 
    ```bash
    sudo mkdir -p /opt/popeye/secrets/jwt && cd /opt/popeye/secrets/jwt
@@ -30,8 +47,8 @@ API 경로를 추가하거나 바꾸면 `nginx/default.conf`의 queue 경로 정
    sudo chown 10001:10001 private.pem public.pem && sudo chmod 400 private.pem public.pem
    ```
 
-3. `cp deploy/.env.example deploy/.env && chmod 600 deploy/.env` 후 빈 값을 채운다. 비밀번호와 `QUEUE_INTERNAL_SECRET`은 `openssl rand -base64 32`처럼 새로 만든다.
-4. 관리자 리포트 조회식을 한 줄로 넣는다. `.env.example`의 빈 `REPORT_PROMETHEUS_QUERY=` 줄은 지우고 다음을 실행한다.
+2. `cp deploy/.env.example deploy/.env && chmod 600 deploy/.env` 후 빈 값을 채운다. `MYSQL_HOST`·`REDIS_HOST`는 저장소 서버의 사설 IP, `MYSQL_PASSWORD`는 `mysql.env`와 같은 값이다. `QUEUE_INTERNAL_SECRET`은 새로 만든다.
+3. 관리자 리포트 조회식을 한 줄로 넣는다. `.env.example`의 빈 `REPORT_PROMETHEUS_QUERY=` 줄은 지우고 다음을 실행한다.
 
    ```bash
    echo "REPORT_PROMETHEUS_QUERY=$(tr '\n' ' ' < docs/admin-report-prometheus.promql)" >> deploy/.env
@@ -41,34 +58,47 @@ API 경로를 추가하거나 바꾸면 `nginx/default.conf`의 queue 경로 정
 
 ## 실행
 
+저장소 서버를 먼저 띄운다. core-app은 시작할 때 MySQL에 접속하지 못하면 종료되고, `restart` 정책으로 다시 시작한다.
+
 ```bash
-docker compose -f deploy/compose.prod.yaml --env-file deploy/.env up -d --build
-docker compose -f deploy/compose.prod.yaml --env-file deploy/.env ps
+# MySQL 서버
+docker compose -f deploy/compose.mysql.yaml --env-file deploy/mysql.env up -d --wait
+# Redis 서버
+docker compose -f deploy/compose.redis.yaml --env-file deploy/redis.env up -d --wait
+# 앱 서버
+docker compose -f deploy/compose.app.yaml --env-file deploy/.env up -d --build
+docker compose -f deploy/compose.app.yaml --env-file deploy/.env ps
 ```
+
+앱 서버에서 저장소 서버에 닿는지 먼저 확인하려면 `nc -zv <MYSQL_HOST> 3306`, `nc -zv <REDIS_HOST> 6379`를 쓴다.
 
 - 레지스트리 이미지를 쓰면 `.env`에 `CORE_APP_IMAGE`, `QUEUE_APP_IMAGE`를 넣고 `pull` 후 `up -d`로 실행한다(`--build` 없이).
 - core-app이 시작할 때 Flyway가 스키마를 적용한다. 첫 실행 후 `flyway_schema_history`가 최신 버전인지 확인한다.
 - `QUEUE_WORKER_ENABLED=true`는 대기열 회차 준비 후에만 켠다.
-- 첫 ADMIN 계정은 회원가입 후 DB에서 역할을 바꿔 만든다.
+- 첫 ADMIN 계정은 회원가입 후 MySQL 서버에서 역할을 바꿔 만든다.
 
   ```bash
-  docker compose -f deploy/compose.prod.yaml --env-file deploy/.env exec -T mysql sh -c \
+  docker compose -f deploy/compose.mysql.yaml --env-file deploy/mysql.env exec -T mysql sh -c \
     'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE"' <<'SQL'
   UPDATE users SET role='ADMIN' WHERE email='<관리자 이메일>';
   SQL
   ```
 
-- Prometheus는 외부 포트가 없다. 수집 상태는 서버에서 `docker compose ... exec prometheus wget -qO- http://127.0.0.1:9090/api/v1/targets`로 확인한다.
+- Prometheus는 외부 포트가 없다. 수집 상태는 앱 서버에서 `docker compose -f deploy/compose.app.yaml --env-file deploy/.env exec prometheus wget -qO- http://127.0.0.1:9090/api/v1/targets`로 확인한다.
 
 ## 검증
 
-배포 구성을 바꾸면 저장소 루트에서 다음을 실행한다. 일회용 키와 비밀번호로 스택을 띄워 경로 분기, 내부 경로 차단, 공개 포트, Prometheus 수집, 관리자 리포트 생성(API-20)을 확인하고 정리한다.
+배포 구성을 바꾸면 저장소 루트에서 다음을 실행한다. 일회용 키와 비밀번호로 세 스택을 한 Docker 호스트에 띄운다. 앱 스택은 저장소 스택의 공개 포트로 접속한다(운영의 사설 IP 접속과 같은 경로). 다음을 확인하고 정리한다.
+
+- 앱 스택이 `MYSQL_HOST`·`REDIS_HOST` 없이는 시작하지 않는다.
+- 각 스택이 맡은 서비스만 실행하고, 저장소 포트는 `BIND_ADDRESS`에만 열린다.
+- 경로 분기, 내부 경로 차단, 공개 포트, Prometheus 수집, 관리자 리포트 생성(API-20).
 
 ```bash
 python3 scripts/deploy/check_prod_stack.py
 ```
 
-포트 18080을 쓰며 `DEPLOY_CHECK_HTTP_PORT`로 바꿀 수 있다. 실행 결과의 키와 비밀번호는 운영값이 아니다.
+포트 18080·13306·16379를 쓰며 `DEPLOY_CHECK_HTTP_PORT`·`DEPLOY_CHECK_MYSQL_PORT`·`DEPLOY_CHECK_REDIS_PORT`로 바꿀 수 있다. 실행 결과의 키와 비밀번호는 운영값이 아니다.
 
 ## 프론트와 HTTPS (S3·CloudFront)
 
@@ -95,7 +125,7 @@ python3 scripts/deploy/check_prod_stack.py
    }
    ```
 
-5. **보안 그룹:** EC2의 HTTP 포트는 CloudFront 관리형 접두사 목록 `com.amazonaws.global.cloudfront.origin-facing`에서만 받는다. CloudFront를 거치지 않는 직접 호출이 막힌다. SSH는 팀 IP로 제한한다.
+5. **보안 그룹:** 앱 서버 EC2의 HTTP 포트는 CloudFront 관리형 접두사 목록 `com.amazonaws.global.cloudfront.origin-facing`에서만 받는다. CloudFront를 거치지 않는 직접 호출이 막힌다. SSH는 팀 IP로 제한한다.
 6. **`.env`:** `AUTH_CORS_ALLOWED_ORIGINS`는 비워 둔다. 프론트를 다른 Origin에서 따로 서비스할 때만 채운다.
 7. **프론트 배포:** 빌드 결과를 버킷에 올린 뒤 `/index.html`을 무효화한다. 해시가 붙은 정적 파일은 무효화할 필요가 없다.
 
