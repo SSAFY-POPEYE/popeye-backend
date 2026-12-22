@@ -84,6 +84,7 @@ class ReservationQueueIntegrationTests extends QueueWorkflowSupport {
         var first = expect(book(member, token, key, slot), 201, "RESERVATION_CONFIRMED");
         assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
         assertEquals(1, claims(member, "COMMITTED"));
+        assertEquals(1, scalar("SELECT COUNT(*) FROM queue_outbox WHERE popup_id=? AND member_id=? AND delivered_at IS NULL", popup, member));
         assertEquals(first.path("data").path("reservationId"),
                 state(member, popup, "RESERVATION_CONFIRMED").path("reservationId"));
         tick();
