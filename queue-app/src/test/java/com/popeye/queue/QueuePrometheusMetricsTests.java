@@ -67,6 +67,31 @@ class QueuePrometheusMetricsTests {
         }
     }
 
+    @Test
+    @DisplayName("최초 POST 전 모든 결과 카운터는 0이며 첫 인증 실패를 한 번만 센다")
+    void preRegistersRequestResults() throws Exception {
+        String before = get("/actuator/prometheus").body();
+        for (String result : new String[]{"success", "rejected", "error"}) {
+            assertThat(counter(before, result)).isZero();
+        }
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/popups/1/queue/tickets"))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+        assertThat(CLIENT.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+        String after = get("/actuator/prometheus").body();
+        assertThat(counter(after, "rejected")).isEqualTo(1);
+        assertThat(counter(after, "success")).isZero();
+        assertThat(counter(after, "error")).isZero();
+        assertThat(after.lines()).anyMatch(line -> line.startsWith("popeye_http_server_errors_total{")
+                && line.endsWith(" 0.0"));
+    }
+
+    private static double counter(String body, String result) {
+        String sample = body.lines().filter(line -> line.startsWith("popeye_api_requests_total{")
+                && line.contains("operation=\"ticket\"") && line.contains("result=\"" + result + "\""))
+                .findFirst().orElseThrow(() -> new AssertionError("Missing ticket " + result));
+        return Double.parseDouble(sample.substring(sample.lastIndexOf(' ') + 1));
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build();
         return CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
