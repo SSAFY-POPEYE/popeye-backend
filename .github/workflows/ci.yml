@@ -73,6 +73,9 @@ jobs:
       - name: 코드 가져오기
         uses: actions/checkout@v6
 
+      - name: Windows 체크아웃의 셸 스크립트 LF 검증
+        run: python3 scripts/ci/test_shell_checkout.py
+
       - name: Java 21 설정
         uses: actions/setup-java@v4
         with:
