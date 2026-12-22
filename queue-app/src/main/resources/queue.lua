@@ -53,7 +53,7 @@ end
 if a.version == 2 then
     local run = redis.call('GET', root .. 'lease')
     if not run or run ~= string.match(redis.call('INFO', 'server'), 'run_id:(%w+)') then return busy() end
-    if a.action == 'issue' then
+    if a.action == 'issue' or a.action == 'inspect' or a.action == 'enter' or a.action == 'start' or a.action == 'snapshot' then
         if redis.call('EXISTS', root .. 'catalog') == 0 then return busy() end
         if redis.call('SISMEMBER', root .. 'catalog', popup) == 0 then return fail(404, 'POPUP_NOT_FOUND') end
         local meta = policy(popup)
@@ -62,9 +62,13 @@ if a.version == 2 then
         a.endSec, a.endNano = tonumber(meta[5]), tonumber(meta[6])
         if meta[2] ~= '1' or reached(a.endSec, a.endNano) then return fail(404, 'POPUP_NOT_FOUND') end
         local reservation = redis.call('HGET', key('reserved'), a.member)
-        if reservation then return fail(409, 'ALREADY_RESERVED') end
-        if not reached(a.openSec, a.openNano) then return fail(403, 'QUEUE_NOT_OPEN') end
-        if a.globalCapacity < 1 or a.popupCapacity < 1 or a.batch < 1 then return busy() end
+        if a.action == 'issue' then
+            if reservation then return fail(409, 'ALREADY_RESERVED') end
+            if not reached(a.openSec, a.openNano) then return fail(403, 'QUEUE_NOT_OPEN') end
+            if a.globalCapacity < 1 or a.popupCapacity < 1 or a.batch < 1 then return busy() end
+        elseif reservation and (a.action == 'inspect' or a.action == 'enter') then
+            return cjson.encode({status=200, code='RESERVATION_CONFIRMED', reservationId=reservation})
+        end
     end
 end
 local function state(t, status)

@@ -72,4 +72,25 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
         servers().redis("DEL", root + "lease");
         error(issue(member, future), 503, "SERVICE_BUSY");
     }
+
+    @Test void pollingAndEntryRespectDeadlinesAndReservationWithoutCore() throws Exception {
+        long confirmed = reserve(other, popup, UUID.randomUUID().toString());
+        String generation = activate();
+        String id = ticket(member);
+        tick();
+        stopCore();
+        assertEquals(1, success(snapshot(popup), 200, "QUEUE_STATUS").path("currentEntryNumber").asInt());
+        assertEquals(Long.toString(confirmed), state(other, popup, "RESERVATION_CONFIRMED").path("reservationId").asString());
+        assertEquals(Long.toString(confirmed), success(enter(other, popup, id), 200, "RESERVATION_CONFIRMED").path("reservationId").asString());
+        CLOCK.set(NOW.plusSeconds(2));
+        String token = granted(member, popup, id).path("entryToken").asString();
+        success(start(member, popup, token), 200, "ENTRY_STARTED");
+        CLOCK.set(NOW.plusSeconds(302));
+        error(start(member, popup, token), 403, "ENTRY_EXPIRED");
+        var next = success(issue(member, popup, JSON.writeValueAsString(Map.of("requeueFromTicketId", id))),
+                201, "QUEUE_WAITING");
+        assertEquals(2, next.path("ticket").path("number").asInt());
+        servers().redis("HDEL", PREFIX + generation + ":meta:" + popup, "ready");
+        error(snapshot(popup), 503, "SERVICE_BUSY");
+    }
 }
