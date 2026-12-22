@@ -142,4 +142,42 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
         assertEquals(1, scalar("SELECT COUNT(*) FROM reservations WHERE popup_id=?", popup));
         assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
     }
+
+    private void synchronizeQueue() throws Exception {
+        var worker = core.getBean("queueSynchronizer");
+        worker.getClass().getMethod("runOnce").invoke(worker);
+    }
+
+    @Test void replaysMissingCompletionAndReconcilesDbOnlyClaims() throws Exception {
+        String generation = activate();
+        String root = PREFIX + generation + ":";
+        var entry = ready(member);
+        String id = entry.path("ticketId").asString();
+        long reservation = reserve(member, popup, id);
+        for (int i = 0; i < 2; i++) {
+            insert("INSERT INTO queue_outbox(popup_id,member_id) VALUES (?,?)", popup, member);
+        }
+        synchronizeQueue();
+        assertEquals(Long.toString(reservation), state(member, popup, "RESERVATION_CONFIRMED").path("reservationId").asString());
+        assertEquals(0L, servers().redis("SCARD", root + "active"));
+        assertEquals(0, scalar("SELECT COUNT(*) FROM queue_outbox WHERE popup_id=? AND delivered_at IS NULL", popup));
+        var control = core.getBean(com.popeye.backend.queue.QueueControlRepository.class);
+        String claim = UUID.randomUUID().toString();
+        control.recordClaim(new com.popeye.backend.queue.QueueControlRepository.Claim(generation, other, popup,
+                UUID.randomUUID().toString(), UUID.randomUUID().toString(), "db-only", claim, CLOCK.instant()));
+        CLOCK.set(NOW.plusSeconds(31));
+        synchronizeQueue();
+        assertEquals(1, scalar("SELECT COUNT(*) FROM queue_reservation_claims WHERE claim_id=? AND status='FAILED'", claim));
+    }
+
+    @Test void workerAdmitsAndExpiresWithoutCallingCore() throws Exception {
+        activate();
+        String id = ticket(member);
+        stopCore();
+        tick();
+        state(member, popup, "QUEUE_READY");
+        CLOCK.set(NOW.plusSeconds(180));
+        tick();
+        error(enter(member, popup, id), 409, "TURN_MISSED");
+    }
 }

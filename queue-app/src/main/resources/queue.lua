@@ -88,7 +88,8 @@ local function issueResult(t, status)
 end
 if a.action == 'active' then
     local result = {}
-    for _, value in ipairs(redis.call('SMEMBERS', root .. 'active')) do
+    local source = a.version == 2 and 'pending' or 'active'
+    for _, value in ipairs(redis.call('SMEMBERS', root .. source)) do
         local p, id = string.match(value, '^([^|]+)|(.+)$')
         local raw = redis.call('HGET', key('tickets', p), id)
         if raw then
@@ -129,7 +130,8 @@ if a.action == 'worker' then
     local popups = redis.call('ZRANGE', root .. 'popups', 0, -1)
     for _, p in ipairs(popups) do
         local meta = redis.call('HMGET', key('meta', p), 'openSec', 'openNano', 'endSec', 'endNano')
-        if meta[1] and meta[3] then
+        local prepared = a.version == 2 and policy(p)
+        if meta[1] and meta[3] and (a.version ~= 2 or (prepared and prepared[2] == '1')) then
             local ended = reached(tonumber(meta[3]), tonumber(meta[4]))
             if not ended and reached(tonumber(meta[1]), tonumber(meta[2])) then
                 while budget > 0 and redis.call('SCARD', root .. 'active') < a.globalCapacity
@@ -178,7 +180,8 @@ if a.action == 'complete' then
         redis.call('HSET', key('reserved'), a.member, a.reservationId)
     end
     local t = load(a.ticketId)
-    if t and t.member == a.member and t.entryId == a.entryId then
+    if t and t.member == a.member and (t.entryId == a.entryId or (a.version == 2 and a.entryId == '')) then
+        if a.version == 2 then redis.call('SREM', root .. 'pending', popup .. '|' .. t.id) end
         t.pending = nil; t.state = 'COMPLETED'; t.reservationId = a.reservationId
         release(t); save(t)
     end
@@ -187,6 +190,7 @@ end
 if a.action == 'failClaim' then
     local t = load(a.ticketId)
     if t and t.member == a.member and t.entryId == a.entryId and t.pending and t.claimId == a.claimId then
+        if a.version == 2 then redis.call('SREM', root .. 'pending', popup .. '|' .. t.id) end
         t.pending, t.claimKey, t.claimId, t.claimSec, t.claimNano = nil, nil, nil, nil, nil
         refresh(t)
     end
@@ -260,6 +264,7 @@ if a.action == 'verify' or a.action == 'start' or a.action == 'begin' then
     if reached(t.expireSec, t.startNano) then return fail(403, 'ENTRY_EXPIRED') end
     t.pending, t.claimKey, t.claimId = true, a.requestKey, a.claimId
     t.claimSec, t.claimNano = ns, nn
+    if a.version == 2 then redis.call('SADD', root .. 'pending', popup .. '|' .. t.id) end
     save(t)
     return cjson.encode({status=200, code='CLAIM_ACCEPTED', generation=a.generation, ticket=t})
 end
