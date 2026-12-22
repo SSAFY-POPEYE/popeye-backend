@@ -142,7 +142,13 @@ public class QueueControlRepository {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean retireUnregisteredClaim(Claim claim) {
         if (!expired(claim.receivedAt())) return false;
-        // Serialize a missing row with recordClaim before letting Redis release the old claim.
+        // A writer can hold a shared generation lock and an exclusive claim lock until commit.
+        // Never queue for an exclusive generation lock when the attempt already exists.
+        var registered = findAttempt(claim.claimId(), "");
+        if (registered.isPresent()) {
+            return sameClaim(registered.get().claim(), claim) && "FAILED".equals(registered.get().status());
+        }
+        // Serialize a missing row with recordClaim, then recheck after acquiring the lock.
         var control = control(true);
         if (!control.running() || !control.generation().equals(claim.generation())) return false;
         var existing = findAttempt(claim.claimId(), "");
@@ -157,9 +163,12 @@ public class QueueControlRepository {
     }
 
     public boolean lockPendingClaim(UUID claimId, long memberId, long popupId, UUID requestKey, UUID ticketId, UUID entryId) {
+        var generation = jdbc.sql("SELECT generation FROM queue_control WHERE id=1 AND running=TRUE FOR SHARE")
+                .query(String.class).optional();
         return findAttempt(claimId.toString(), " FOR UPDATE")
                 .filter(attempt -> "PENDING".equals(attempt.status()))
                 .map(Attempt::claim)
+                .filter(claim -> generation.filter(claim.generation()::equals).isPresent())
                 .filter(claim -> claim.memberId() == memberId && claim.popupId() == popupId
                         && claim.requestKey().equals(requestKey.toString()) && claim.ticketId().equals(ticketId.toString())
                         && claim.entryId().equals(entryId.toString()) && !expired(claim.receivedAt()))

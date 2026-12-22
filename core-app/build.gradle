@@ -38,3 +38,8 @@ tasks.register('seededHttpTest', Test) {
         includeTags 'seeded-http'
     }
 }
+
+// Both applications package exactly the same queue protocol without a runtime app dependency.
+tasks.named('processResources') {
+    from(rootProject.file('queue-app/src/main/resources/queue.lua'))
+}

@@ -53,7 +53,8 @@ end
 if a.version == 2 then
     local run = redis.call('GET', root .. 'lease')
     if not run or run ~= string.match(redis.call('INFO', 'server'), 'run_id:(%w+)') then return busy() end
-    if a.action == 'issue' or a.action == 'inspect' or a.action == 'enter' or a.action == 'start' or a.action == 'snapshot' then
+    if a.action == 'issue' or a.action == 'inspect' or a.action == 'enter' or a.action == 'start' or a.action == 'snapshot'
+            or a.action == 'verify' or a.action == 'begin' then
         if redis.call('EXISTS', root .. 'catalog') == 0 then return busy() end
         if redis.call('SISMEMBER', root .. 'catalog', popup) == 0 then return fail(404, 'POPUP_NOT_FOUND') end
         local meta = policy(popup)
@@ -62,6 +63,7 @@ if a.version == 2 then
         a.endSec, a.endNano = tonumber(meta[5]), tonumber(meta[6])
         if meta[2] ~= '1' or reached(a.endSec, a.endNano) then return fail(404, 'POPUP_NOT_FOUND') end
         local reservation = redis.call('HGET', key('reserved'), a.member)
+        if reservation and a.action == 'begin' then return fail(409, 'ALREADY_RESERVED') end
         if a.action == 'issue' then
             if reservation then return fail(409, 'ALREADY_RESERVED') end
             if not reached(a.openSec, a.openNano) then return fail(403, 'QUEUE_NOT_OPEN') end
@@ -171,6 +173,10 @@ if a.action == 'snapshot' then
         observedSec=tonumber(values[2]), observedNano=tonumber(values[3])})
 end
 if a.action == 'complete' then
+    if a.version == 2 then
+        if not policy(popup) then return busy() end
+        redis.call('HSET', key('reserved'), a.member, a.reservationId)
+    end
     local t = load(a.ticketId)
     if t and t.member == a.member and t.entryId == a.entryId then
         t.pending = nil; t.state = 'COMPLETED'; t.reservationId = a.reservationId
@@ -233,7 +239,7 @@ end
 if a.action == 'verify' or a.action == 'start' or a.action == 'begin' then
     if not t or not t.entryId or t.token ~= a.token then return fail(403, 'NOT_ENTERED') end
     if a.action == 'begin' and t.claimKey == a.requestKey then
-        return cjson.encode({status=200, code='CLAIM_ACCEPTED', ticket=t})
+        return cjson.encode({status=200, code='CLAIM_ACCEPTED', generation=a.generation, ticket=t})
     end
     if t.state == 'EXPIRED' then return fail(403, 'ENTRY_EXPIRED') end
     if a.action == 'verify' then
@@ -255,6 +261,6 @@ if a.action == 'verify' or a.action == 'start' or a.action == 'begin' then
     t.pending, t.claimKey, t.claimId = true, a.requestKey, a.claimId
     t.claimSec, t.claimNano = ns, nn
     save(t)
-    return cjson.encode({status=200, code='CLAIM_ACCEPTED', ticket=t})
+    return cjson.encode({status=200, code='CLAIM_ACCEPTED', generation=a.generation, ticket=t})
 end
 return fail(503, 'SERVICE_BUSY')
