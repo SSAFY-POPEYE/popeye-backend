@@ -14,6 +14,7 @@ import threading
 import time
 import uuid
 
+from lib import warmup
 from lib.contract import K6_VERSION, judge, partition, validate_config
 from lib.infrastructure import database, read_json, redis_connection, request_json, required, write_json
 
@@ -50,6 +51,7 @@ def prepare(args):
     if not re.fullmatch(r'[a-z0-9-]{1,40}', args.namespace): raise ValueError('Invalid fixture namespace')
     if args.count < 1: raise ValueError('count must be positive')
     c = validate_config(read_json(args.config))
+    warmup.check_target(c)
     password = required('LT_TEST_PASSWORD')
     if not 8 <= len(password.encode()) <= 72 or not password.isascii() or any(ch.isspace() for ch in password):
         raise ValueError('Fixture password must be 8..72 ASCII bytes without spaces')
@@ -96,6 +98,7 @@ def preflight(r, popup_id=None):
 
 def plan(args):
     c = validate_config(read_json(args.config))
+    monitor = warmup.settings(c)
     run_id = args.run_id or (dt.datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ-') + uuid.uuid4().hex[:8])
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,70}', run_id): raise ValueError('Invalid run id')
     output = ROOT / 'results' / run_id
@@ -111,6 +114,16 @@ def plan(args):
             cur.execute('SELECT generation,running FROM queue_control WHERE id=1'); control = cur.fetchone()
             if not control or not control['running'] or control['generation'] != generation:
                 raise ValueError('Core queue is paused or generation mismatch; explicit manual resume required')
+    proof = None
+    if monitor:
+        proof = warmup.warmup(c, monitor)
+        if preflight(r) != generation:
+            raise ValueError('Generation changed during warm-up')
+        # Keep the preceding 60-second report window free of warm-up requests.
+        start = int((time.time() + max(65, args.lead_seconds)) * 1000)
+        if any(u['exp'] <= start / 1000 + c['duration_seconds'] + c['graceful_stop_seconds']
+               for u in users[:needed]):
+            raise ValueError('Refresh accounts after warm-up')
     now = dt.datetime.now(SEOUL)
     tomorrow = now.date() + dt.timedelta(days=1)
     slot = dt.datetime.combine(tomorrow, dt.time(12), SEOUL)
@@ -140,6 +153,9 @@ def plan(args):
                  account_members=[str(u['memberId']) for u in users[:needed]],
                  limitations=['Instantaneous G/C violation proof not instrumented',
                               'Reservation correctness is outside first-issuance scope'])
+    if proof:
+        value['warmup'] = proof
+    warmup.check_plan(value)
     sources = [ROOT / 'loadtest.py', ROOT / 'requirements.txt',
                *sorted((ROOT / 'lib').glob('*.py')), *sorted((ROOT / 'scenarios').glob('*.js'))]
     value['source_hashes'] = {str(f.relative_to(ROOT)).replace('\\', '/'): hashlib.sha256(f.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
@@ -194,6 +210,7 @@ def observe(stop, output, p, process):
 
 def run(args):
     p = verify_plan(args.plan)
+    warmup.check_plan(p)
     for name, digest in p.get('source_hashes', {}).items():
         if hashlib.sha256((ROOT / name).read_bytes().replace(b'\r\n', b'\n')).hexdigest() != digest:
             raise ValueError('Tool source differs from the common execution plan')

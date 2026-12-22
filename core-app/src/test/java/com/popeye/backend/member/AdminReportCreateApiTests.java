@@ -53,6 +53,7 @@ class AdminReportCreateApiTests {
     private static final AtomicReference<String> AI_INPUT = new AtomicReference<>();
     private static final AtomicReference<String> METRICS_MODE = new AtomicReference<>();
     private static final AtomicReference<String> AI_MODE = new AtomicReference<>();
+    private static final AtomicReference<String> AI_EVIDENCE = new AtomicReference<>();
     private static volatile CountDownLatch metricsEntered;
     private static volatile CountDownLatch releaseMetrics;
     private static volatile CountDownLatch releaseAi;
@@ -82,6 +83,7 @@ class AdminReportCreateApiTests {
         AI_INPUT.set(null);
         METRICS_MODE.set("data");
         AI_MODE.set("valid");
+        AI_EVIDENCE.set(null);
         metricsEntered = new CountDownLatch(1);
         releaseMetrics = new CountDownLatch(1);
         releaseAi = new CountDownLatch(1);
@@ -139,6 +141,29 @@ class AdminReportCreateApiTests {
         assertEquals(12, metrics.path("rows").get(0).path("values").path("ticketRequests").asInt());
         assertTrue(metrics.path("rows").get(0).path("values").path("queueWaiting").isNull());
         assertEquals("0", column(reportId, "evidence_mismatch_count"));
+    }
+
+    @Test
+    void ignoresPercentileNamesInGmsEvidenceWithMissingMeasurements() throws Exception {
+        AI_EVIDENCE.set("14:43:30~14:44:30: ticketP50Ms=null, ticketP99Ms=null, "
+                + "reservationP50Ms=null, reservationP99Ms=null, queueWaiting=null.");
+        String reportId = newReport(admin());
+        awaitStatus(reportId, "COMPLETED");
+        assertEquals("0", column(reportId, "evidence_mismatch_count"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "ticketP99Ms는 12.0ms, reservationP50Ms=26ms | 0",
+            "번호표 p50은 12ms, 예약 P99는 26ms | 0",
+            "ticketP50Ms=50ms, reservationP99Ms=99ms | 2",
+            "p99=1,234.5ms, ticketP50Ms=-3.25ms, 번호표 12건 | 2"
+    })
+    void checksActualValuesNextToPercentileLabels(String evidence, String expected) throws Exception {
+        AI_EVIDENCE.set(evidence);
+        String reportId = newReport(admin());
+        awaitStatus(reportId, "COMPLETED");
+        assertEquals(expected, column(reportId, "evidence_mismatch_count"));
     }
 
     @Test
@@ -343,12 +368,14 @@ class AdminReportCreateApiTests {
             return;
         }
         boolean invalid = "invalid".equals(mode) || ("invalid-first".equals(mode) && AI_CALLS.get() == 1);
+        String evidence = AI_EVIDENCE.get();
+        if (evidence == null) evidence = "14:00 번호표 " + ("hold".equals(mode) ? 999 : 12) + "건";
         String article = invalid ? "{}" : """
                 {"summary":"번호표 요청이 있었습니다.",
                  "phases":[{"from":"14:00:00","to":"14:01:00","situation":"요청 관측"}],
-                 "bottleneck":{"where":"번호표 API","evidence":["14:00 번호표 %d건"]},
+                 "bottleneck":{"where":"번호표 API","evidence":[%s]},
                  "nextActions":["같은 조건에서 다시 측정합니다."]}
-                """.formatted("hold".equals(mode) ? 999 : 12);
+                """.formatted(JSON.writeValueAsString(evidence));
         reply(exchange, 200, Map.of("choices", List.of(Map.of("message", Map.of("content", article)))));
     }
 
