@@ -239,11 +239,15 @@ public class QueueControlRepository {
     public boolean committed(long memberId, long popupId, String ticketId, String entryId, String reservationId) {
         var saved = reservation(memberId, popupId);
         if (saved == null || !saved.reservationId().equals(reservationId) || !saved.ticketId().equals(ticketId)) return false;
-        jdbc.sql("""
-                UPDATE queue_reservation_claims SET status='COMMITTED'
+        // A locking scan of the expiry index can deadlock with another writer holding its claim by PK.
+        // Read candidates without locks, then use the writer's conditional primary-key update.
+        var pending = jdbc.sql("""
+                SELECT claim_id FROM queue_reservation_claims
                 WHERE member_id=:member AND popup_id=:popup AND ticket_id=:ticket AND entry_id=:entry AND status='PENDING'
+                ORDER BY claim_id
                 """).param("member", memberId).param("popup", popupId).param("ticket", ticketId)
-                .param("entry", entryId).update();
+                .param("entry", entryId).query(String.class).list();
+        for (String claimId : pending) commitClaim(UUID.fromString(claimId));
         return true;
     }
 

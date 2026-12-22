@@ -6,6 +6,8 @@ dependencies {
     api 'org.springframework.security:spring-security-oauth2-jose'
     implementation 'org.springframework:spring-webmvc'
     implementation 'tools.jackson.core:jackson-databind'
+    // Both apps provide Micrometer via Actuator.
+    compileOnly 'io.micrometer:micrometer-core'
     compileOnly 'jakarta.servlet:jakarta.servlet-api'
 }
 
