@@ -68,3 +68,11 @@ echo "REPORT_PROMETHEUS_QUERY=$(tr '\n' ' ' < docs/admin-report-prometheus.promq
 - 약 100초 동안 번호표·예약·화면 오류·서버 시각 요청을 각 305건 보냈다(번호표는 없는 팝업이라 404, 예약은 400).
 - API-20이 `201 ADMIN_REPORT_CREATED`로 리포트를 만들었고, API-21 상세에서 두 줄의 표를 확인했다.
 - 각 줄에 `ticketRequests` 163·151, `ticketSucceeded` 0, `ticketRejected` 163·151, `reservationRequests` 163·152, `serverErrors` 0, `dbConnectionWaits` 0, 응답 시간과 Redis 지연이 채워졌다. 계측이 없는 3개 지표는 `null`이었다.
+
+## GMS 근거 숫자 검증
+
+리포트를 생성하거나 재분석할 때 Core는 AI가 병목 근거에 인용한 숫자가 지표 표에 있는지 확인한다. 날짜·시각과 백분위 지표명에 포함된 숫자는 대조에서 제외한다. 예를 들어 `ticketP99Ms=99ms`에서는 등호 오른쪽의 99만 확인한다. `reservationP50Ms=null`에는 대조할 숫자가 없다. `P50`, `p99` 단독 표기와 한글 조사가 붙은 표기도 같은 규칙을 적용한다.
+
+표 전체에서 찾을 수 없는 숫자가 하나라도 있으면 상세 응답의 `evidenceMismatch`가 `true`다. 숫자가 인용한 지표나 시각에 정확히 대응하는지까지는 검사하지 않는다. 저장된 리포트의 경고는 재분석 전까지 유지된다.
+
+2026-12-22 운영 Prometheus의 14시 43분 30초부터 60초간의 지표를 별도 DB에 연결한 Core에서 조회했다. 수정 전에는 GMS가 근거에 인용한 `ticketP50Ms`, `ticketP99Ms`, `reservationP50Ms`, `reservationP99Ms`가 모두 `null`인데도 불일치가 4건으로 집계됐다. 수정 후 같은 구간과 네 지표명으로 실제 GMS 리포트를 생성해 `COMPLETED`, `evidenceMismatch=false`, DB 불일치 0건을 확인했다. 표에 없는 50ms와 99ms를 측정값으로 인용하면 불일치 2건이 기록되는 경우도 자동 테스트로 확인했다.

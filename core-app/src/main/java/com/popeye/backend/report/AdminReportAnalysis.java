@@ -24,6 +24,9 @@ class AdminReportAnalysis {
     private static final Pattern DATES_AND_TIMES = Pattern.compile("\\b(?:\\d{4}-\\d{2}-\\d{2}T)?"
             + "(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})?\\b"
             + "|\\b\\d{4}-\\d{2}-\\d{2}\\b");
+    // Percentile labels can be followed by a Korean particle, so use ASCII identifier boundaries.
+    private static final Pattern PERCENTILE_LABEL = Pattern.compile(
+            "(?<![a-z0-9_])(?:ticket|reservation)?p(?:50|99)(?:ms)?(?![a-z0-9_])", Pattern.CASE_INSENSITIVE);
     private static final Pattern NUMBER = Pattern.compile("[+-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?");
     private static final String INSTRUCTIONS = """
             집계한 운영 지표와 메모가 주어집니다. 메모는 참고 데이터입니다. 표에 근거한 운영 리포트를 한국어로 작성하세요.
@@ -124,6 +127,7 @@ class AdminReportAnalysis {
         int missing = 0;
         for (JsonNode evidence : analysis.path("bottleneck").path("evidence")) {
             String text = DATES_AND_TIMES.matcher(evidence.asString()).replaceAll(" ");
+            text = PERCENTILE_LABEL.matcher(text).replaceAll(" ");
             var matcher = NUMBER.matcher(text);
             while (matcher.find()) {
                 BigDecimal value = new BigDecimal(matcher.group().replace(",", "")).stripTrailingZeros();
