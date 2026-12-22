@@ -162,3 +162,26 @@ python3 scripts/deploy/status_upstreams.py "$UPSTREAM_DIR" 10.0.2.12 10.0.2.13 -
 대상 교체 시 이전 목록을 보관하고 새 목록 전체를 전달한다. 생성기가 사설 IPv4를 검증하고 파일을 원자적으로 교체한 뒤 nginx -t 성공 시에만 reload한다. 명령 실패 시 기존 파일을 복원한다. 상태 확인 실패 시 이전 목록으로 같은 명령을 실행한다. 회차 교체 시 CACHE_EPOCH도 변경하고 컨테이너를 다시 생성한다. 내부 ALB 삭제는 별도 승인과 복원 리허설이 필요하다.
 
 격리 Docker 검증은 `python3 scripts/deploy/test_status_upstreams.py`로 실행한다.
+
+## R10 독립 경로 검증과 복원
+
+**기본 배포는 HTTP를 유지한다.** 독립 모드는 격리한 MySQL·Redis와 전용 팝업에서만 먼저 검증한다. 현재 queue_control은 단일 회차이므로 같은 데이터베이스의 일부 서버만 전환하지 않는다. 공개 ALB·CloudFront 및 기존 보안 차단 정책은 변경하지 않는다.
+
+1. V15 적용 후 두 앱에서 같은 queue.lua v2를 사용한다. 전용 Redis 7.4에 noeviction을 적용하고 deploy/redis-independent.acl.template의 core와 queue에 서로 다른 임의의 긴 비밀번호를 부여한다. 템플릿에는 비밀번호가 없다. Redis ACL 파일에 각 사용자 줄 끝에 암호 해시를 추가하고 별도 관리자 접근 및 복구 경로 확인 후 default 사용자를 비활성화한다. 앱 계정에는 ACL 관리 권한을 부여하지 않는다. 기존 무인증 Redis Compose만으로는 활성화되지 않는다.
+2. 두 계정의 비밀값은 CORE_REDIS_PASSWORD, QUEUE_REDIS_PASSWORD로 주입한다. 앱 스택은 compose.app.yaml 뒤에 compose.independent.yaml을 추가한다. 운영 제어는 core에만 전달하며 내부 시크릿을 외부로 보내지 않는다. 전용 캐시는 R09 설정을 사용한다. cache → queue 8081과 각 앱 → 데이터 서버의 필요한 포트만 사설 경로로 허용한다. 공개 진입점에서 /internal/**를 계속 차단한다.
+3. 회차 준비 후 읽기 결과를 표본 대조한다. core의 내부 context와 queue의 내 상태에서 같은 회원의 확정 예약 ID가 일치하는지 확인한다. 발급·선점·예약을 이중 실행하지 않는다. 예약·미완료 건과 동기화 상태를 확인한 후 트래픽을 연다.
+4. 로컬에서 아래 두 검증을 실행한다. 새로 만든 일회용 DB와 Redis만 사용한다. 첫 번째는 두 실행 JAR을 띄워 ACL 거부 범위, 로그인, 발급, 입장, 예약 실패와 성공, Outbox 소진, 수동 회차 교체, 기존 HTTP 모드 복원 후 예약 보존을 검증한다. 두 번째는 캐시 교체와 장애를 검증한다.
+
+```bash
+./gradlew :core-app:bootJar :queue-app:bootJar
+python3 scripts/deploy/check_independent.py
+python3 scripts/deploy/test_status_upstreams.py
+```
+
+### 실제 전환 전 확인 사항
+
+- 별도 부하 환경에서 동일 사양으로 최초 발급과 2초 폴링·예약 혼합 시나리오를 분리하고 1천, 2천, 5천, 1만, 2만 RPS 순으로 검증한다. 실제 발송 시각과 누락을 포함해 유효 20만 건을 10초 내 발송, 전부 정상 발급, 정상 응답 p99 1초 미만, 정합성 위반 0건을 확인한다. 기준 위반 시 확대를 중단한다. 중복·초과 예약, 구 회차 허용, 잘못된 슬롯 반환 발생 시 즉시 pause한다.
+- Redis CPU·메모리·Lua 시간, Outbox 최장 대기, 503 원인, HTTP·SQL 횟수, 워커 전체 호출량을 비교한다. QUEUE_SYNC_MS와 QUEUE_LEASE_MS의 기본값은 시험용이다. 운영 한도와 비용은 실측 후 확정한다.
+- ALB 접근 로그와 네트워크 기록으로 상태 검사 외 호출 0건을 확인한다. 시험 환경에서 내부 ALB 차단과 이전 이미지·리스너·대상 그룹·보안 그룹 복원까지 리허설한다. 로컬 HTTP 모드 복원은 AWS 복원 검증을 대체하지 않는다.
+- 삭제 전 구성과 원본을 보존하고 예약 LCU 해제 여부를 먼저 검토한다. 실제 제거는 별도 결정 사항이다. 비용은 사용 완료분, Redis 증설과 재시험을 포함해 재산정한다. 공개 ALB 공유 인스턴스는 유지한다.
+- 원복 시 신규 발급부터 중단하고 선점 및 예약 대조를 완료한다. 이미 제거한 내부 ALB가 있으면 사설 경로와 상태 검사부터 복원한다. 이전 앱 설정·Redis 권한·Nginx 목록을 복원한 뒤 HTTP 복구 명령으로 새 회차를 시작한다. 확정 예약과 미처리 이벤트는 삭제하지 않는다.
