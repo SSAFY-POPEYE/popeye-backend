@@ -46,6 +46,11 @@ public class QueueService {
 
     public Reply me(long member, long popup) {
         Instant now = clock.instant();
+        if (independent) {
+            var result = store.independent("inspect", member, popup, now, Map.of());
+            return result.has("reservationId") ? confirmedState(popup, result.path("reservationId").asString(), now)
+                    : state(result, popup, now);
+        }
         var context = context("me", member, popup, now);
         String reservation = reservation(context);
         if (reservation != null) return confirmedState(popup, reservation, now);
@@ -77,31 +82,41 @@ public class QueueService {
 
     public Reply snapshot(long popup) {
         Instant now = clock.instant();
-        var context = context("snapshot", popup, now);
-        Instant opens = Instant.parse(context.path("popup").path("opensAt").asString());
-        Instant ends = Instant.parse(context.path("popup").path("endsAt").asString());
-        var result = execute(context, "snapshot", 0, popup, now, Map.of("openSec", opens.getEpochSecond(),
-                "openNano", opens.getNano(), "endSec", ends.getEpochSecond(), "endNano", ends.getNano()));
+        var result = independent ? store.independent("snapshot", 0, popup, now, Map.of()) : httpSnapshot(popup, now);
         return new Reply("QUEUE_STATUS", new Snapshot(Long.toString(popup), result.path("number").asLong(),
                 formatTime(Instant.ofEpochSecond(result.path("observedSec").asLong(), result.path("observedNano").asInt()))));
     }
 
+    private JsonNode httpSnapshot(long popup, Instant now) {
+        var context = context("snapshot", popup, now);
+        Instant opens = Instant.parse(context.path("popup").path("opensAt").asString());
+        Instant ends = Instant.parse(context.path("popup").path("endsAt").asString());
+        return execute(context, "snapshot", 0, popup, now, Map.of("openSec", opens.getEpochSecond(),
+                "openNano", opens.getNano(), "endSec", ends.getEpochSecond(), "endNano", ends.getNano()));
+    }
+
     public Reply enter(long member, long popup, String ticketId) {
         Instant now = clock.instant();
-        var context = context("enter", member, popup, now);
-        String reservation = reservation(context);
-        if (reservation != null) return new Reply("RESERVATION_CONFIRMED", Map.of("reservationId", reservation));
+        var context = independent ? null : context("enter", member, popup, now);
+        if (context != null && reservation(context) != null) return confirmedEntry(reservation(context));
         byte[] secret = new byte[32]; RANDOM.nextBytes(secret);
-        var result = execute(context, "enter", member, popup, now,
-                Map.of("ticketId", ticketId, "newEntryId", UUID.randomUUID().toString(),
-                        "newEntryToken", Base64.getUrlEncoder().withoutPadding().encodeToString(secret)));
+        var extra = Map.<String, Object>of("ticketId", ticketId, "newEntryId", UUID.randomUUID().toString(),
+                "newEntryToken", Base64.getUrlEncoder().withoutPadding().encodeToString(secret));
+        var result = independent ? store.independent("enter", member, popup, now, extra)
+                : execute(context, "enter", member, popup, now, extra);
+        if (result.has("reservationId")) return confirmedEntry(result.path("reservationId").asString());
         return new Reply("ENTRY_GRANTED", entry(result.path("ticket"), popup, now));
+    }
+
+    private Reply confirmedEntry(String id) {
+        return new Reply("RESERVATION_CONFIRMED", Map.of("reservationId", id));
     }
 
     public Reply start(long member, long popup, String token) {
         Instant now = clock.instant();
-        var context = context("start", popup, now);
-        var result = execute(context, "start", member, popup, now, Map.of("token", token == null ? "" : token));
+        var extra = Map.<String, Object>of("token", token == null ? "" : token);
+        var result = independent ? store.independent("start", member, popup, now, extra)
+                : execute(context("start", popup, now), "start", member, popup, now, extra);
         var entry = entry(result.path("ticket"), popup, now);
         return new Reply("ENTRY_STARTED", new Started(entry.entryId(), entry.startedAt(), entry.expiresAt(),
                 entry.remainingSeconds(), entry.serverTime()));
