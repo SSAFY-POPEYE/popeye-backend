@@ -19,15 +19,13 @@ public class QueueAdmissionWorker {
     private final QueueStore store;
     private final Clock clock;
     private final QueueSettings settings;
-    @org.springframework.beans.factory.annotation.Value("${popeye.queue.independent:false}")
-    private boolean independent;
     private ScheduledExecutorService executor;
 
     public QueueAdmissionWorker(CoreQueueClient core, QueueStore store, @Qualifier("applicationClock") Clock clock, QueueSettings settings) {
         this.core = core; this.store = store; this.clock = clock; this.settings = settings;
     }
     public void runOnce() {
-        if (independent) {
+        if (settings.independent()) {
             store.independent("worker", 0, 0, clock.instant(), Map.of());
             return;
         }

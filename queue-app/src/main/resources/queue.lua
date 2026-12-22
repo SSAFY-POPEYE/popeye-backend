@@ -127,6 +127,17 @@ if a.action == 'worker' then
         if not t then redis.call('ZREM', root .. 'deadlines', value) end
     end
     local budget = a.batch
+    if a.version == 2 then
+        -- One allowance per generation and interval, shared across all queue instances.
+        local window = math.floor((ns * 1000 + math.floor(nn / 1000000)) / a.intervalMs)
+        local last = tonumber(redis.call('HGET', root .. 'calls', 'window'))
+        if last and window < last then return busy() end
+        if not last or last < window then
+            redis.call('HSET', root .. 'calls', 'window', window, 'remaining', budget)
+        else
+            budget = tonumber(redis.call('HGET', root .. 'calls', 'remaining')) or 0
+        end
+    end
     local popups = redis.call('ZRANGE', root .. 'popups', 0, -1)
     for _, p in ipairs(popups) do
         local meta = redis.call('HMGET', key('meta', p), 'openSec', 'openNano', 'endSec', 'endNano')
@@ -158,6 +169,7 @@ if a.action == 'worker' then
             end
         end
     end
+    if a.version == 2 then redis.call('HSET', root .. 'calls', 'remaining', budget) end
     return cjson.encode({status=200, code='WORK_DONE'})
 end
 if a.action == 'snapshot' then

@@ -62,7 +62,7 @@ class QueueContextRequestTests {
         });
         server.start();
         var settings = new QueueSettings("http://127.0.0.1:" + server.getAddress().getPort(), SECRET,
-                2, 2, 2, null, null, null, null, null);
+                2, 2, 2, null, null, null, null, null, false);
         store = mock(QueueStore.class);
         when(store.execute(anyString(), anyString(), anyLong(), anyLong(), any(), anyMap())).thenAnswer(invocation -> {
             String action = invocation.getArgument(1);

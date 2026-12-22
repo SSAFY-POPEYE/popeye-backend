@@ -38,6 +38,14 @@ class CoreQueueClientPoolingTests {
     @Import(CoreQueueClient.class)
     static class ClientConfiguration {}
 
+    @Test void independentWorkerStartsWithoutAnHttpOrigin() {
+        new ApplicationContextRunner().withUserConfiguration(ClientConfiguration.class)
+                .withPropertyValues("popeye.queue.independent=true", "popeye.queue.worker.enabled=true",
+                        "popeye.queue.worker.interval=1s", "popeye.queue.global-capacity=10",
+                        "popeye.queue.popup-capacity=5", "popeye.queue.call-batch-size=2")
+                .run(context -> assertNull(context.getStartupFailure()));
+    }
+
     @Test void twoWavesOfTwentyConcurrentRequestsReuseAllConnections() throws Exception {
         // Given: each wave must have twenty in-flight requests before any response is released.
         var arrived = new CountDownLatch[] {new CountDownLatch(20), new CountDownLatch(20)};

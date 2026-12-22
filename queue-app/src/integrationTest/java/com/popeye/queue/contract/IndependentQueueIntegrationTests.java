@@ -180,4 +180,42 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
         tick();
         error(enter(member, popup, id), 409, "TURN_MISSED");
     }
+
+    @Test void persistedRedisCannotAuthorizeAfterRestartAndManualResumeFencesOldToken() throws Exception {
+        String generation = activate();
+        String token = ready(member).path("entryToken").asString();
+        servers().redis("SAVE");
+        try {
+            QueueTestInfrastructure.docker("restart", servers().redis);
+            servers().awaitReady();
+            assertEquals(generation, servers().redis("GET", PREFIX + "generation"));
+            error(issue(other, popup), 503, "SERVICE_BUSY");
+            error(start(member, popup, token), 503, "SERVICE_BUSY");
+            operator("resume", "");
+            assertNotEquals(generation, servers().redis("GET", PREFIX + "generation"));
+            error(start(member, popup, token), 403, "NOT_ENTERED");
+            assertEquals(1, issued(member, popup).path("ticket").path("number").asInt());
+        } finally {
+            QueueTestInfrastructure.docker("exec", servers().redis, "rm", "-f", "/data/dump.rdb");
+        }
+    }
+
+    @Test void simultaneousWorkersShareOneCallBudgetEvenAfterSlotRelease() throws Exception {
+        activate();
+        String first = ticket(member);
+        ticket(other);
+        long waiting = user();
+        ticket(waiting);
+        concurrently(6, () -> { tick(); return true; });
+        state(waiting, popup, "QUEUE_WAITING");
+        var entry = granted(member, popup, first);
+        String token = entry.path("entryToken").asString();
+        success(start(member, popup, token), 200, "ENTRY_STARTED");
+        assertEquals(201, book(member, token, UUID.randomUUID().toString()).statusCode());
+        tick();
+        state(waiting, popup, "QUEUE_WAITING");
+        CLOCK.set(NOW.plusSeconds(1));
+        tick();
+        state(waiting, popup, "QUEUE_READY");
+    }
 }
