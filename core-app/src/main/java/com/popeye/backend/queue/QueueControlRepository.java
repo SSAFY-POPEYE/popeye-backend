@@ -25,6 +25,8 @@ public class QueueControlRepository {
             SELECT claim_id, generation, member_id, popup_id, ticket_id, entry_id, request_key, received_at, status
             FROM queue_reservation_claims
             """;
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.micrometer.core.instrument.MeterRegistry meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
     private final JdbcClient jdbc;
     private final Clock clock;
     private final Duration claimProcessingWindow;
@@ -53,6 +55,8 @@ public class QueueControlRepository {
     }
 
     public Context context(Long memberId, long popupId) {
+        var queries = meters.counter("popeye.queue.context.select", "scope", memberId == null ? "public" : "member");
+        queries.increment();
         var popup = jdbc.sql("""
                 SELECT id, UNIX_TIMESTAMP(booking_opens_at) AS opens_epoch, operation_ends_at, visibility
                 FROM popups WHERE id=:id
@@ -60,7 +64,10 @@ public class QueueControlRepository {
                         epoch(row.getBigDecimal("opens_epoch")),
                         row.getObject("operation_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         "ENABLED".equals(row.getString("visibility")))).optional().orElse(null);
-        return new Context(control(), popup, memberId == null ? null : reservation(memberId, popupId),
+        queries.increment();
+        var current = control();
+        if (memberId != null) queries.increment();
+        return new Context(current, popup, memberId == null ? null : reservation(memberId, popupId),
                 claimProcessingWindow.toSeconds());
     }
 

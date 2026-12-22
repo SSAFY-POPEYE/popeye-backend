@@ -24,7 +24,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 @EnableConfigurationProperties(CoreQueueClient.CoreClientSettings.class)
-public class CoreQueueClient {
+public class CoreQueueClient implements io.micrometer.core.instrument.binder.MeterBinder {
+    private final org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager connections;
+    @Override public void bindTo(io.micrometer.core.instrument.MeterRegistry meters) {
+        meters.gauge("popeye.queue.pool.waiting", connections, pool -> pool.getTotalStats().getPending());
+    }
     private static final JsonMapper JSON = new JsonMapper();
     private final RestClient client;
     private final CloseableHttpClient httpClient;
@@ -38,7 +42,7 @@ public class CoreQueueClient {
     public CoreQueueClient(QueueSettings settings, CoreClientSettings pool) {
         configured = settings.coreBaseUrl() != null && !settings.coreBaseUrl().isBlank()
                 && settings.internalSecret() != null && !settings.internalSecret().isBlank();
-        var connections = PoolingHttpClientConnectionManagerBuilder.create()
+        connections = PoolingHttpClientConnectionManagerBuilder.create()
                 .setMaxConnTotal(pool.maxConnectionsPerRoute())
                 .setMaxConnPerRoute(pool.maxConnectionsPerRoute())
                 .setDefaultConnectionConfig(ConnectionConfig.custom()

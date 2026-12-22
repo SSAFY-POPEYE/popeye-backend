@@ -1,5 +1,8 @@
 package com.popeye.queue;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -20,6 +23,7 @@ public class QueueStore {
     static final String GENERATION = "{popeye-queue}:generation";
     private static final JsonMapper JSON = new JsonMapper();
     private final StringRedisTemplate redis;
+    @Autowired private MeterRegistry meters = new SimpleMeterRegistry();
     private final CoreQueueClient core;
     private final QueueSettings settings;
     private final DefaultRedisScript<String> script;
@@ -43,15 +47,18 @@ public class QueueStore {
         args.put("batch", settings.callBatchSize());
         final JsonNode result;
         try {
-            String output = redis.execute(script, List.of(GENERATION), JSON.writeValueAsString(args));
+            String output = meters.timer("popeye.queue.redis", "operation", action)
+                    .record(() -> redis.execute(script, List.of(GENERATION), JSON.writeValueAsString(args)));
             if (output == null) throw QueueFailure.busy();
             result = JSON.readTree(output);
         } catch (Exception error) {
+            meters.counter("popeye.queue.unavailable", "reason", "redis").increment();
             core.pause(generation);
             throw QueueFailure.busy(error);
         }
         int status = result.path("status").asInt();
         if (status >= 400) {
+            if (status == 503) meters.counter("popeye.queue.unavailable", "reason", "fenced").increment();
             if (result.path("fenced").asBoolean()) core.pause(generation);
             throw new QueueFailure(status, result.path("code").asString());
         }

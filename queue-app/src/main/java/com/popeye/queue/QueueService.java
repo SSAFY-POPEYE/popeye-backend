@@ -1,5 +1,8 @@
 package com.popeye.queue;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -20,6 +23,7 @@ import tools.jackson.databind.JsonNode;
 public class QueueService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final DateTimeFormatter TIME = DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(ZoneId.of("Asia/Seoul"));
+    @Autowired private MeterRegistry meters = new SimpleMeterRegistry();
     private final CoreQueueClient core;
     private final QueueStore store;
     private final Clock clock;
@@ -40,7 +44,7 @@ public class QueueService {
 
     public Reply me(long member, long popup) {
         Instant now = clock.instant();
-        var context = context(member, popup, now);
+        var context = context("me", member, popup, now);
         String reservation = reservation(context);
         if (reservation != null) return confirmedState(popup, reservation, now);
         var result = execute(context, "inspect", member, popup, now, Map.of());
@@ -49,7 +53,7 @@ public class QueueService {
 
     public Outcome issue(long member, long popup, String pointer) {
         Instant now = clock.instant();
-        var context = context(member, popup, now);
+        var context = context("issue", member, popup, now);
         if (reservation(context) != null) throw new QueueFailure(409, "ALREADY_RESERVED");
         var source = context.path("popup");
         Instant opens = Instant.parse(source.path("opensAt").asString());
@@ -66,7 +70,7 @@ public class QueueService {
 
     public Reply snapshot(long popup) {
         Instant now = clock.instant();
-        var context = context(popup, now);
+        var context = context("snapshot", popup, now);
         Instant opens = Instant.parse(context.path("popup").path("opensAt").asString());
         Instant ends = Instant.parse(context.path("popup").path("endsAt").asString());
         var result = execute(context, "snapshot", 0, popup, now, Map.of("openSec", opens.getEpochSecond(),
@@ -77,7 +81,7 @@ public class QueueService {
 
     public Reply enter(long member, long popup, String ticketId) {
         Instant now = clock.instant();
-        var context = context(member, popup, now);
+        var context = context("enter", member, popup, now);
         String reservation = reservation(context);
         if (reservation != null) return new Reply("RESERVATION_CONFIRMED", Map.of("reservationId", reservation));
         byte[] secret = new byte[32]; RANDOM.nextBytes(secret);
@@ -89,7 +93,7 @@ public class QueueService {
 
     public Reply start(long member, long popup, String token) {
         Instant now = clock.instant();
-        var context = context(popup, now);
+        var context = context("start", popup, now);
         var result = execute(context, "start", member, popup, now, Map.of("token", token == null ? "" : token));
         var entry = entry(result.path("ticket"), popup, now);
         return new Reply("ENTRY_STARTED", new Started(entry.entryId(), entry.startedAt(), entry.expiresAt(),
@@ -101,7 +105,7 @@ public class QueueService {
 
     EntryAccess verify(long member, long popup, String token) {
         Instant observedAt = clock.instant();
-        var context = context(popup, observedAt);
+        var context = context("verify", popup, observedAt);
         var ticket = execute(context, "verify", member, popup, observedAt,
                 Map.of("token", token == null ? "" : token)).path("ticket");
         var expires = ticket.has("expireSec") ? instant(ticket, "expireSec", "startNano") : null;
@@ -109,7 +113,7 @@ public class QueueService {
     }
 
     ReservationClaim begin(long member, long popup, String token, String requestKey, Instant receivedAt) {
-        var context = context(popup, receivedAt);
+        var context = context("begin", popup, receivedAt);
         // Reject stale delivery before the old request can create another Redis claim.
         long processingSeconds = context.path("claimProcessingSeconds").asLong(0);
         if (processingSeconds > 0 && !clock.instant().isBefore(
@@ -129,12 +133,25 @@ public class QueueService {
         return new ReservationClaim(claimId, ticket.path("id").asString(), ticket.path("entryId").asString(), firstReceivedAt);
     }
 
-    private JsonNode context(long member, long popup, Instant now) {
-        return validateContext(core.context(member, popup), now);
+    private JsonNode context(String operation, long member, long popup, Instant now) {
+        return measuredContext(operation, () -> core.context(member, popup), now);
     }
 
-    private JsonNode context(long popup, Instant now) {
-        return validateContext(core.context(popup), now);
+    private JsonNode context(String operation, long popup, Instant now) {
+        return measuredContext(operation, () -> core.context(popup), now);
+    }
+
+    private JsonNode measuredContext(String operation, java.util.function.Supplier<JsonNode> request, Instant now) {
+        try {
+            return validateContext(meters.timer("popeye.queue.context", "operation", operation).record(request), now);
+        } catch (QueueFailure failure) {
+            if (failure.status == 503) {
+                var cause = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(failure);
+                String reason = cause == failure ? "unconfigured" : cause.getClass().getSimpleName();
+                meters.counter("popeye.queue.unavailable", "reason", reason).increment();
+            }
+            throw failure;
+        }
     }
 
     private JsonNode validateContext(JsonNode context, Instant now) {
@@ -145,7 +162,10 @@ public class QueueService {
     }
 
     private JsonNode execute(JsonNode context, String action, long member, long popup, Instant now, Map<String, Object> extra) {
-        if (!context.path("control").path("running").asBoolean()) throw QueueFailure.busy();
+        if (!context.path("control").path("running").asBoolean()) {
+            meters.counter("popeye.queue.unavailable", "reason", "paused").increment();
+            throw QueueFailure.busy();
+        }
         return store.execute(generation(context), action, member, popup, now, extra);
     }
 
