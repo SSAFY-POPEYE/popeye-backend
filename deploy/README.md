@@ -146,3 +146,19 @@ curl -m 5 "http://<EC2 퍼블릭 DNS>/api/server-time" # 시간 초과 (5번 보
 - 사용자 도메인 연결(Route 53, ACM 인증서는 `us-east-1`에서 발급)
 - 이미지 빌드·푸시 CI와 자동 배포
 - MySQL 정기 백업
+
+## R09 공통 현황 캐시의 사설 대상 설정
+
+독립 캐시는 공개 ALB의 공통 현황 GET 전용 대상이다. 캐시 서버에서 대기열 서버 사설 TCP 8081만 허용하고 외부와 내부 서비스 경로는 차단한다. UPSTREAM_DIR에는 생성 파일 전용 디렉터리를 지정한다. 아래 사설 주소는 예시이며 실제 배포 대상 목록으로 대체한다.
+
+```bash
+export UPSTREAM_DIR=/var/lib/popeye/status BIND_ADDRESS=10.0.1.10 CACHE_EPOCH=initial
+python3 scripts/deploy/status_upstreams.py "$UPSTREAM_DIR" 10.0.2.11 10.0.2.12
+docker compose -f deploy/compose.cache.yaml up -d
+container=$(docker compose -f deploy/compose.cache.yaml ps -q nginx)
+python3 scripts/deploy/status_upstreams.py "$UPSTREAM_DIR" 10.0.2.12 10.0.2.13 --container "$container"
+```
+
+대상 교체 시 이전 목록을 보관하고 새 목록 전체를 전달한다. 생성기가 사설 IPv4를 검증하고 파일을 원자적으로 교체한 뒤 nginx -t 성공 시에만 reload한다. 명령 실패 시 기존 파일을 복원한다. 상태 확인 실패 시 이전 목록으로 같은 명령을 실행한다. 회차 교체 시 CACHE_EPOCH도 변경하고 컨테이너를 다시 생성한다. 내부 ALB 삭제는 별도 승인과 복원 리허설이 필요하다.
+
+격리 Docker 검증은 `python3 scripts/deploy/test_status_upstreams.py`로 실행한다.
