@@ -189,6 +189,14 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
             QueueTestInfrastructure.docker("restart", servers().redis);
             servers().awaitReady();
             assertEquals(generation, servers().redis("GET", PREFIX + "generation"));
+            // The socket probe uses a fresh connection. Require both actual Lettuce clients
+            // to see the restored marker so a transport outage cannot satisfy the 503 checks.
+            for (var application : java.util.List.of(context, core)) {
+                var client = application.getBean(org.springframework.data.redis.core.StringRedisTemplate.class);
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(10))
+                        .ignoreExceptionsInstanceOf(org.springframework.dao.DataAccessException.class)
+                        .until(() -> generation.equals(client.opsForValue().get(PREFIX + "generation")));
+            }
             error(issue(other, popup), 503, "SERVICE_BUSY");
             error(start(member, popup, token), 503, "SERVICE_BUSY");
             operator("resume", "");
