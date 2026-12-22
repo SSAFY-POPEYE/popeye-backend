@@ -51,6 +51,7 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
         return generation;
     }
 
+    @org.springframework.test.annotation.DirtiesContext
     @Test void issueWithoutCoreAndFenceLostIndexOrLease() throws Exception {
         reserve(other, popup, UUID.randomUUID().toString());
         long future = popup(NOW.plusSeconds(1), NOW.plusSeconds(9), "ENABLED", 0);
@@ -73,6 +74,7 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
         error(issue(member, future), 503, "SERVICE_BUSY");
     }
 
+    @org.springframework.test.annotation.DirtiesContext
     @Test void pollingAndEntryRespectDeadlinesAndReservationWithoutCore() throws Exception {
         long confirmed = reserve(other, popup, UUID.randomUUID().toString());
         String generation = activate();
@@ -92,5 +94,52 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
         assertEquals(2, next.path("ticket").path("number").asInt());
         servers().redis("HDEL", PREFIX + generation + ":meta:" + popup, "ready");
         error(snapshot(popup), 503, "SERVICE_BUSY");
+    }
+
+    private java.net.http.HttpResponse<String> book(long user, String token, String key) throws Exception {
+        return core("POST", "/api/popups/" + popup + "/reservations", user,
+                Map.of("Content-Type", "application/json", "X-Entry-Token", token, "Idempotency-Key", key),
+                JSON.writeValueAsString(Map.of("slotId", Long.toString(slot))));
+    }
+
+    @Test void verifyAndClaimWithoutQueueHttpAndReplayAfterRedisLoss() throws Exception {
+        activate();
+        String token = ready(member).path("entryToken").asString();
+        var headers = Map.of("X-Entry-Token", token);
+        String path = "/api/popups/" + popup + "/time-slots";
+        assertEquals(200, core("GET", path, member, headers, null).statusCode());
+        assertEquals(403, core("GET", path, other, headers, null).statusCode());
+        String key = UUID.randomUUID().toString();
+        assertEquals(409, book(member, token, key).statusCode());
+        success(start(member, popup, token), 200, "ENTRY_STARTED");
+        var response = book(member, token, key);
+        assertEquals(201, response.statusCode(), response.body());
+        String id = JSON.readTree(response.body()).at("/data/reservationId").asString();
+        assertEquals(id, state(member, popup, "RESERVATION_CONFIRMED").path("reservationId").asString());
+        assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
+        error(issue(member, popup), 409, "ALREADY_RESERVED");
+        servers().redis("FLUSHDB");
+        assertEquals(200, book(member, token, key).statusCode());
+    }
+
+    @Test void concurrentClaimsNeverOversellTheLastSeat() throws Exception {
+        activate();
+        String one = ready(member).path("entryToken").asString();
+        String two = ready(other).path("entryToken").asString();
+        success(start(member, popup, one), 200, "ENTRY_STARTED");
+        success(start(other, popup, two), 200, "ENTRY_STARTED");
+        try (var db = servers().connection(); var update = db.prepareStatement("UPDATE popup_slots SET capacity=1 WHERE id=?")) {
+            update.setLong(1, slot);
+            update.executeUpdate();
+        }
+        var index = new java.util.concurrent.atomic.AtomicInteger();
+        var statuses = concurrently(6, () -> {
+            boolean first = index.getAndIncrement() % 2 == 0;
+            return book(first ? member : other, first ? one : two, UUID.randomUUID().toString()).statusCode();
+        });
+        assertEquals(1, statuses.stream().filter(status -> status == 201).count(), statuses.toString());
+        assertTrue(statuses.stream().allMatch(status -> java.util.Set.of(200, 201, 409).contains(status)), statuses.toString());
+        assertEquals(1, scalar("SELECT COUNT(*) FROM reservations WHERE popup_id=?", popup));
+        assertEquals(1, scalar("SELECT booked_count FROM popup_slots WHERE id=?", slot));
     }
 }

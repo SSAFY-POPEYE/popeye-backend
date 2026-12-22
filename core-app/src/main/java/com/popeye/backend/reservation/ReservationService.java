@@ -24,11 +24,11 @@ class ReservationService {
     private final ReservationRepository reservations;
     private final ReservationWriter writer;
     private final ObjectProvider<EntryAccessVerifier> verifiers;
-    private final ObjectProvider<QueueReservationClient> queueClients;
+    private final ObjectProvider<ReservationQueue> queueClients;
     private final QueueControlRepository queueControl;
 
     ReservationService(ReservationRepository reservations, ReservationWriter writer,
-                       ObjectProvider<EntryAccessVerifier> verifiers, ObjectProvider<QueueReservationClient> queueClients,
+                       ObjectProvider<EntryAccessVerifier> verifiers, ObjectProvider<ReservationQueue> queueClients,
                        QueueControlRepository queueControl) {
         this.reservations = reservations;
         this.writer = writer;
@@ -48,7 +48,7 @@ class ReservationService {
         return write(command, grant.ticketId(), Optional.empty());
     }
 
-    private Outcome reserveWithQueue(Command command, String token, QueueReservationClient queue) {
+    private Outcome reserveWithQueue(Command command, String token, ReservationQueue queue) {
         Claim claim;
         try {
             claim = queue.begin(command, token);
@@ -82,7 +82,7 @@ class ReservationService {
         return outcome;
     }
 
-    private void settleFailedClaim(Command command, Claim claim, QueueReservationClient queue) {
+    private void settleFailedClaim(Command command, Claim claim, ReservationQueue queue) {
         try {
             if (queueControl.failClaim(claim.claimId())) queue.failed(command, claim);
         } catch (RuntimeException failure) {

@@ -23,7 +23,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 @ConditionalOnProperty("popeye.queue.base-url")
-public class QueueReservationClient implements EntryAccessVerifier {
+@ConditionalOnProperty(name = "popeye.queue.independent", havingValue = "false", matchIfMissing = true)
+public class QueueReservationClient implements ReservationQueue {
 
     private static final JsonMapper JSON = new JsonMapper();
     private final RestClient client;
@@ -48,15 +49,11 @@ public class QueueReservationClient implements EntryAccessVerifier {
             if (data == null || data.ticketId() == null) throw Failure.busy();
             return new Granted(data.ticketId(), Optional.ofNullable(data.expiresAt()));
         } catch (Failure failure) {
-            return switch (failure.code) {
-                case "NOT_ENTERED" -> Rejection.NOT_ENTERED;
-                case "ENTRY_EXPIRED" -> Rejection.ENTRY_EXPIRED;
-                default -> throw failure;
-            };
+            return failure.verificationRejection();
         }
     }
 
-    Claim begin(ReservationService.Command command, String token) {
+    public Claim begin(ReservationService.Command command, String token) {
         var claim = post("begin", new Begin(command.memberId(), command.popupId(), token,
                 command.key(), command.receivedAt()), Claim.class);
         if (claim == null || claim.claimId() == null || claim.ticketId() == null
@@ -64,12 +61,12 @@ public class QueueReservationClient implements EntryAccessVerifier {
         return claim;
     }
 
-    void committed(ReservationService.Command command, Claim claim, long reservationId) {
+    public void committed(ReservationService.Command command, Claim claim, long reservationId) {
         post("committed", new Completion(command.memberId(), command.popupId(), claim.ticketId(),
                 claim.entryId(), Long.toString(reservationId)), Void.class);
     }
 
-    void failed(ReservationService.Command command, Claim claim) {
+    public void failed(ReservationService.Command command, Claim claim) {
         post("failed", new Failed(command.memberId(), command.popupId(), claim.ticketId(),
                 claim.entryId(), claim.claimId()), Void.class);
     }
@@ -93,6 +90,10 @@ public class QueueReservationClient implements EntryAccessVerifier {
         } catch (RuntimeException ignored) {
             return Failure.busy();
         }
+        return rejection(code);
+    }
+
+    static Failure rejection(String code) {
         return switch (code) {
             case "NOT_ENTERED" -> new Failure(HttpStatus.FORBIDDEN, code, "해당 팝업에 입장해 주세요.");
             case "ENTRY_EXPIRED" -> new Failure(HttpStatus.FORBIDDEN, code, "예약 가능 시간이 지났어요.");
@@ -104,7 +105,7 @@ public class QueueReservationClient implements EntryAccessVerifier {
         };
     }
 
-    record Claim(UUID claimId, UUID ticketId, UUID entryId, Instant receivedAt) {}
+    record Claim(UUID claimId, UUID ticketId, UUID entryId, Instant receivedAt, String generation) {}
     private record Access(UUID ticketId, Instant expiresAt) {}
     private record Verify(long memberId, long popupId, String entryToken) {}
     private record Begin(long memberId, long popupId, String entryToken, UUID requestKey, Instant receivedAt) {}
@@ -123,6 +124,14 @@ public class QueueReservationClient implements EntryAccessVerifier {
 
         static Failure busy() {
             return new Failure(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_BUSY", "잠시 후 같은 요청을 다시 시도해 주세요.");
+        }
+
+        Rejection verificationRejection() {
+            return switch (code) {
+                case "NOT_ENTERED" -> Rejection.NOT_ENTERED;
+                case "ENTRY_EXPIRED" -> Rejection.ENTRY_EXPIRED;
+                default -> throw this;
+            };
         }
 
         boolean mayHaveConcurrentReservation() {

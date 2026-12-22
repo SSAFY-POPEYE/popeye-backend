@@ -151,3 +151,7 @@ Prometheus에서 operation별 popeye_queue_context_seconds_count와 popeye_queue
 ### R04 발급 경로
 
 queue에도 POPEYE_QUEUE_INDEPENDENT=true를 지정하면 발급은 queue.lua v2 단일 호출로 검증과 발급을 수행한다. Redis에서 회차, run_id와 유효기간, 팝업 목록 및 준비 표식, 공개·마감, 확정 예약, 오픈 시각 순으로 검증한다. HTTP 경로로 자동 우회하지 않는다. 혼합 버전은 격리하고 전체 전환 전 기존 회차를 중단한다.
+
+### R06 예약
+
+독립 모드에서 core는 QUEUE_BASE_URL 없이도 입장 확인과 예약 선점을 같은 Lua v2로 수행한다. 같은 키의 선점은 최초 접수 시각을 유지한다. MySQL 기록 실패 시 즉시 해제하지 않는다. 확정 트랜잭션에서 운영 회차를 공유 잠금으로 확인하고 선점, 회원, 정원을 검증한다. 커밋 후 확정 ID와 완료 상태 및 슬롯을 한 번에 반영한다. 두 앱의 booking-duration은 동일하게 설정한다.

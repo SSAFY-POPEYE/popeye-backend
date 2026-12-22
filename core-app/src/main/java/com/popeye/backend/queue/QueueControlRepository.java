@@ -157,9 +157,12 @@ public class QueueControlRepository {
     }
 
     public boolean lockPendingClaim(UUID claimId, long memberId, long popupId, UUID requestKey, UUID ticketId, UUID entryId) {
+        var generation = jdbc.sql("SELECT generation FROM queue_control WHERE id=1 AND running=TRUE FOR SHARE")
+                .query(String.class).optional();
         return findAttempt(claimId.toString(), " FOR UPDATE")
                 .filter(attempt -> "PENDING".equals(attempt.status()))
                 .map(Attempt::claim)
+                .filter(claim -> generation.filter(claim.generation()::equals).isPresent())
                 .filter(claim -> claim.memberId() == memberId && claim.popupId() == popupId
                         && claim.requestKey().equals(requestKey.toString()) && claim.ticketId().equals(ticketId.toString())
                         && claim.entryId().equals(entryId.toString()) && !expired(claim.receivedAt()))
