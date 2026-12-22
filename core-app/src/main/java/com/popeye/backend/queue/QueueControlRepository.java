@@ -6,6 +6,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,6 +47,7 @@ public class QueueControlRepository {
     public record Popup(String popupId, Instant opensAt, Instant endsAt, boolean visible) {}
     public record Reservation(String reservationId, String ticketId) {}
     public record Context(Control control, Popup popup, Reservation reservation, long claimProcessingSeconds) {}
+    public record MemberPopup(long memberId, long popupId) {}
     public record Claim(String generation, long memberId, long popupId, String ticketId, String entryId,
                         String requestKey, String claimId, Instant receivedAt) {}
     private record Attempt(Claim claim, String status) {}
@@ -76,6 +81,31 @@ public class QueueControlRepository {
                 .param("member", memberId).param("popup", popupId)
                 .query((row, index) -> new Reservation(Long.toString(row.getLong(1)), row.getString(2)))
                 .optional().orElse(null);
+    }
+
+    /** Looks up many reservations with one statement. Keys without a reservation are absent. */
+    Map<MemberPopup, Reservation> reservations(Collection<MemberPopup> keys) {
+        var found = new HashMap<MemberPopup, Reservation>();
+        if (keys.isEmpty()) return found;
+        jdbc.sql("""
+                SELECT popup_id, user_id, id, queue_ticket_id FROM reservations
+                WHERE (popup_id, user_id) IN (:keys)
+                """).param("keys", keys.stream().distinct().map(key -> new Object[]{key.popupId(), key.memberId()}).toList())
+                .query(row -> {
+                    found.put(new MemberPopup(row.getLong("user_id"), row.getLong("popup_id")),
+                            new Reservation(Long.toString(row.getLong("id")), row.getString("queue_ticket_id")));
+                });
+        return found;
+    }
+
+    /** Statuses by claim ID. Claims that MySQL never recorded are absent. */
+    Map<String, String> claimStatuses(List<String> claimIds) {
+        var found = new HashMap<String, String>();
+        if (claimIds.isEmpty()) return found;
+        jdbc.sql("SELECT claim_id, status FROM queue_reservation_claims WHERE claim_id IN (:claims)")
+                .param("claims", claimIds)
+                .query(row -> { found.put(row.getString("claim_id"), row.getString("status")); });
+        return found;
     }
 
     public void pause(String generation) {
@@ -198,7 +228,7 @@ public class QueueControlRepository {
                 incoming.receivedAt().truncatedTo(ChronoUnit.MICROS)));
     }
 
-    private boolean expired(Instant receivedAt) {
+    boolean expired(Instant receivedAt) {
         return !clock.instant().isBefore(receivedAt.truncatedTo(ChronoUnit.MICROS).plus(claimProcessingWindow));
     }
 
