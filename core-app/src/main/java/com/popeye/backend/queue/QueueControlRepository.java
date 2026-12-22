@@ -142,7 +142,13 @@ public class QueueControlRepository {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean retireUnregisteredClaim(Claim claim) {
         if (!expired(claim.receivedAt())) return false;
-        // Serialize a missing row with recordClaim before letting Redis release the old claim.
+        // A writer can hold a shared generation lock and an exclusive claim lock until commit.
+        // Never queue for an exclusive generation lock when the attempt already exists.
+        var registered = findAttempt(claim.claimId(), "");
+        if (registered.isPresent()) {
+            return sameClaim(registered.get().claim(), claim) && "FAILED".equals(registered.get().status());
+        }
+        // Serialize a missing row with recordClaim, then recheck after acquiring the lock.
         var control = control(true);
         if (!control.running() || !control.generation().equals(claim.generation())) return false;
         var existing = findAttempt(claim.claimId(), "");
