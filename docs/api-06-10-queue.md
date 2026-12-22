@@ -141,3 +141,9 @@ queue의 core 내부 호출은 Spring Boot가 버전을 관리하는 Apache Http
 HTTP 경로에서 발급(최초·중복·마감·예약 완료), 내 상태, 입장은 요청당 Context 1회와 SELECT 3회다. 공통 현황 원본, 시작, 검증, 선점은 각각 1회와 2회다. 캐시 적중은 두 값 모두 0이다. 유효한 최초 발급 20만 건이면 Context 20만 회와 SELECT 60만 회에 해당한다. 실측 처리량과는 구분한다.
 
 Prometheus에서 operation별 popeye_queue_context_seconds_count와 popeye_queue_redis_seconds_sum/count, scope별 popeye_queue_context_select_total, popeye_queue_pool_waiting, reason별 popeye_queue_unavailable_total을 비교한다. Context 타이머는 연결 전 실패를 포함한 시도 횟수다. 개인 조회와 공통 폴링은 me와 snapshot으로 구분한다.
+
+### R03 독립 회차 준비
+
+기본값은 기존 HTTP 방식이다. 격리된 시험 환경의 core에 POPEYE_QUEUE_INDEPENDENT=true를 설정하면 기존 내부 인증을 사용하는 POST /internal/queue/recover가 먼저 Redis를 차단하고 미완료 선점을 확인한 뒤 비활성 회차를 적재한다. 반환된 generation으로 POST /internal/queue/activate를 호출해야 공개된다. POST /internal/queue/pause는 먼저 Redis에서 해당 회차의 허가를 제거한다. 재개는 항상 recover부터 다시 수행한다. 운영 중 SQL로 비공개·기간 단축을 직접 적용하지 않는다. 먼저 pause 성공을 확인하고 원본을 변경한 뒤 새 회차를 준비한다.
+
+회차별 meta와 reserved 해시에 각각 ready와 _ready를 기록한다. 예약이 없는 경우에도 _ready가 필수다. 활성화 직전 원본을 다시 읽어 적재 중 변경과 대조한 뒤 미처리 Outbox를 반영한다. Redis 프로세스 run_id가 달라지면 이전 회차를 재사용할 수 없다. 동기화 기한 POPEYE_QUEUE_LEASE_MS의 시험 기본값은 10000ms다. 운영 적용 전 팀에서 지연 한도를 확정해야 한다.
