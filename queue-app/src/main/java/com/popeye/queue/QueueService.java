@@ -24,6 +24,8 @@ public class QueueService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final DateTimeFormatter TIME = DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(ZoneId.of("Asia/Seoul"));
     @Autowired private MeterRegistry meters = new SimpleMeterRegistry();
+    @org.springframework.beans.factory.annotation.Value("${popeye.queue.independent:false}")
+    private boolean independent;
     private final CoreQueueClient core;
     private final QueueStore store;
     private final Clock clock;
@@ -53,6 +55,11 @@ public class QueueService {
 
     public Outcome issue(long member, long popup, String pointer) {
         Instant now = clock.instant();
+        if (independent) {
+            var result = store.independent("issue", member, popup, now,
+                    Map.of("newTicketId", UUID.randomUUID().toString(), "pointer", pointer == null ? "" : pointer));
+            return new Outcome(result.path("status").asInt(), state(result, popup, now));
+        }
         var context = context("issue", member, popup, now);
         if (reservation(context) != null) throw new QueueFailure(409, "ALREADY_RESERVED");
         var source = context.path("popup");

@@ -147,3 +147,7 @@ Prometheus에서 operation별 popeye_queue_context_seconds_count와 popeye_queue
 기본값은 기존 HTTP 방식이다. 격리된 시험 환경의 core에 POPEYE_QUEUE_INDEPENDENT=true를 설정하면 기존 내부 인증을 사용하는 POST /internal/queue/recover가 먼저 Redis를 차단하고 미완료 선점을 확인한 뒤 비활성 회차를 적재한다. 반환된 generation으로 POST /internal/queue/activate를 호출해야 공개된다. POST /internal/queue/pause는 먼저 Redis에서 해당 회차의 허가를 제거한다. 재개는 항상 recover부터 다시 수행한다. 운영 중 SQL로 비공개·기간 단축을 직접 적용하지 않는다. 먼저 pause 성공을 확인하고 원본을 변경한 뒤 새 회차를 준비한다.
 
 회차별 meta와 reserved 해시에 각각 ready와 _ready를 기록한다. 예약이 없는 경우에도 _ready가 필수다. 활성화 직전 원본을 다시 읽어 적재 중 변경과 대조한 뒤 미처리 Outbox를 반영한다. Redis 프로세스 run_id가 달라지면 이전 회차를 재사용할 수 없다. 동기화 기한 POPEYE_QUEUE_LEASE_MS의 시험 기본값은 10000ms다. 운영 적용 전 팀에서 지연 한도를 확정해야 한다.
+
+### R04 발급 경로
+
+queue에도 POPEYE_QUEUE_INDEPENDENT=true를 지정하면 발급은 queue.lua v2 단일 호출로 검증과 발급을 수행한다. Redis에서 회차, run_id와 유효기간, 팝업 목록 및 준비 표식, 공개·마감, 확정 예약, 오픈 시각 순으로 검증한다. HTTP 경로로 자동 우회하지 않는다. 혼합 버전은 격리하고 전체 전환 전 기존 회차를 중단한다.

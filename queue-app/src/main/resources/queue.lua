@@ -1,7 +1,9 @@
 -- All keys use one Redis hash tag so ticket, deadline and global/per-popup slot changes are atomic.
 local a = cjson.decode(ARGV[1])
 local marker = KEYS[1]
-if redis.call('GET', marker) ~= a.generation then
+local currentGeneration = redis.call('GET', marker)
+if a.version == 2 and a.generation == '' then a.generation = currentGeneration end
+if not currentGeneration or currentGeneration ~= a.generation then
     return cjson.encode({status=503, code='SERVICE_BUSY', fenced=true})
 end
 local root = '{popeye-queue}:' .. a.generation .. ':'
@@ -41,6 +43,30 @@ local function current()
     return load(redis.call('HGET', key('current'), a.member))
 end
 local function fail(status, code) return cjson.encode({status=status, code=code}) end
+local function busy() return fail(503, 'SERVICE_BUSY') end
+local function policy(p)
+    local meta = redis.call('HMGET', key('meta', p), 'ready', 'visible', 'openSec', 'openNano', 'endSec', 'endNano')
+    if meta[1] ~= a.generation or not meta[2] or not meta[3] or not meta[4] or not meta[5] or not meta[6]
+            or redis.call('HGET', key('reserved', p), '_ready') ~= a.generation then return nil end
+    return meta
+end
+if a.version == 2 then
+    local run = redis.call('GET', root .. 'lease')
+    if not run or run ~= string.match(redis.call('INFO', 'server'), 'run_id:(%w+)') then return busy() end
+    if a.action == 'issue' then
+        if redis.call('EXISTS', root .. 'catalog') == 0 then return busy() end
+        if redis.call('SISMEMBER', root .. 'catalog', popup) == 0 then return fail(404, 'POPUP_NOT_FOUND') end
+        local meta = policy(popup)
+        if not meta then return busy() end
+        a.openSec, a.openNano = tonumber(meta[3]), tonumber(meta[4])
+        a.endSec, a.endNano = tonumber(meta[5]), tonumber(meta[6])
+        if meta[2] ~= '1' or reached(a.endSec, a.endNano) then return fail(404, 'POPUP_NOT_FOUND') end
+        local reservation = redis.call('HGET', key('reserved'), a.member)
+        if reservation then return fail(409, 'ALREADY_RESERVED') end
+        if not reached(a.openSec, a.openNano) then return fail(403, 'QUEUE_NOT_OPEN') end
+        if a.globalCapacity < 1 or a.popupCapacity < 1 or a.batch < 1 then return busy() end
+    end
+end
 local function state(t, status)
     local codes = {WAITING='QUEUE_WAITING', CALLED='QUEUE_READY', MISSED='TURN_MISSED',
         ENTERED='ENTRY_GRANTED', EXPIRED='ENTRY_EXPIRED', COMPLETED='RESERVATION_CONFIRMED'}
@@ -127,7 +153,9 @@ if a.action == 'worker' then
     return cjson.encode({status=200, code='WORK_DONE'})
 end
 if a.action == 'snapshot' then
-    redis.call('HSET', key('meta'), 'openSec', a.openSec, 'openNano', a.openNano, 'endSec', a.endSec, 'endNano', a.endNano)
+    if a.version ~= 2 then
+        redis.call('HSET', key('meta'), 'openSec', a.openSec, 'openNano', a.openNano, 'endSec', a.endSec, 'endNano', a.endNano)
+    end
     redis.call('ZADD', root .. 'popups', a.endSec + a.retention, popup)
     redis.call('ZADD', '{popeye-queue}:generations', 'GT', a.endSec + a.retention, a.generation)
     local values = redis.call('HMGET', key('meta'), 'current', 'observedSec', 'observedNano')
@@ -176,7 +204,9 @@ if a.action == 'issue' then
     save(t)
     redis.call('HSET', key('current'), a.member, t.id)
     redis.call('ZADD', key('waiting'), number, t.id)
-    redis.call('HSET', key('meta'), 'openSec', a.openSec, 'openNano', a.openNano, 'endSec', a.endSec, 'endNano', a.endNano)
+    if a.version ~= 2 then
+        redis.call('HSET', key('meta'), 'openSec', a.openSec, 'openNano', a.openNano, 'endSec', a.endSec, 'endNano', a.endNano)
+    end
     redis.call('ZADD', root .. 'popups', a.endSec + a.retention, popup)
     redis.call('ZADD', '{popeye-queue}:generations', 'GT', a.endSec + a.retention, a.generation)
     return state(t, 201)

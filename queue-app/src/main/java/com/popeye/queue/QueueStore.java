@@ -37,8 +37,13 @@ public class QueueStore {
         }
     }
 
+    JsonNode independent(String action, long member, long popup, Instant now, Map<String, Object> extra) {
+        return execute("", action, member, popup, now, extra);
+    }
+
     JsonNode execute(String generation, String action, long member, long popup, Instant now, Map<String, Object> extra) {
         Map<String, Object> args = new LinkedHashMap<>(extra);
+        if (generation.isEmpty()) args.put("version", 2);
         args.put("generation", generation); args.put("action", action); args.put("member", Long.toString(member));
         args.put("popup", Long.toString(popup)); args.put("nowSec", now.getEpochSecond()); args.put("nowNano", now.getNano());
         args.put("grace", settings.callGrace().toSeconds()); args.put("autoDelay", settings.autoStartDelay().toSeconds());
@@ -53,13 +58,13 @@ public class QueueStore {
             result = JSON.readTree(output);
         } catch (Exception error) {
             meters.counter("popeye.queue.unavailable", "reason", "redis").increment();
-            core.pause(generation);
+            if (!generation.isEmpty()) core.pause(generation);
             throw QueueFailure.busy(error);
         }
         int status = result.path("status").asInt();
         if (status >= 400) {
             if (status == 503) meters.counter("popeye.queue.unavailable", "reason", "fenced").increment();
-            if (result.path("fenced").asBoolean()) core.pause(generation);
+            if (!generation.isEmpty() && result.path("fenced").asBoolean()) core.pause(generation);
             throw new QueueFailure(status, result.path("code").asString());
         }
         return result;
