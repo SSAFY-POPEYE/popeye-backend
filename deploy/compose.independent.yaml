@@ -1,0 +1,17 @@
+# Opt in only on an isolated generation after both apps deploy the same Lua protocol.
+services:
+  core-app:
+    environment:
+      QUEUE_BASE_URL: !reset null
+      POPEYE_QUEUE_INDEPENDENT: "true"
+      POPEYE_QUEUE_SYNC_MS: "${QUEUE_SYNC_MS:-500}"
+      POPEYE_QUEUE_LEASE_MS: "${QUEUE_LEASE_MS:-10000}"
+      SPRING_DATA_REDIS_USERNAME: core
+      SPRING_DATA_REDIS_PASSWORD: "${CORE_REDIS_PASSWORD:?separate Redis core credential required}"
+  queue-app:
+    environment:
+      QUEUE_CORE_BASE_URL: !reset null
+      QUEUE_INTERNAL_SECRET: !reset null
+      POPEYE_QUEUE_INDEPENDENT: "true"
+      SPRING_DATA_REDIS_USERNAME: queue
+      SPRING_DATA_REDIS_PASSWORD: "${QUEUE_REDIS_PASSWORD:?separate Redis queue credential required}"
