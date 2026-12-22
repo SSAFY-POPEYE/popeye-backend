@@ -39,6 +39,7 @@ jobs:
 
       - name: 내부 HTTP 주소 없는 예약·복구 및 캐시 장애 전환 검증
         run: |
+          python3 scripts/deploy/test_independent_readiness.py
           python3 scripts/deploy/check_independent.py
           python3 scripts/deploy/test_status_upstreams.py
 

@@ -16,13 +16,17 @@ def run(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs).strip()
 
 
+class StartupPending(Exception):
+    """The application is reachable but its health checks are not yet ready."""
+
+
 def wait(check, seconds=60):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         try:
             if check():
                 return
-        except (OSError, http.client.HTTPException):
+        except (OSError, http.client.HTTPException, StartupPending):
             pass
         time.sleep(0.1)
     raise TimeoutError("Readiness condition not met")
@@ -41,6 +45,8 @@ def request(port, path, expected, body=None, headers=None):
                      {"Content-Type": "application/json", **(headers or {})})
         response = conn.getresponse()
         result = json.loads(response.read() or b"{}")
+        if path == "/actuator/health" and expected == 200 and response.status == 503:
+            raise StartupPending()
         if response.status != expected:
             raise AssertionError((path, response.status, result.get("code")))
         return result
