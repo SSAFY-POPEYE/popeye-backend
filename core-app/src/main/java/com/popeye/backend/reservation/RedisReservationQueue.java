@@ -95,6 +95,20 @@ public class RedisReservationQueue implements ReservationQueue {
         return claim;
     }
 
+    public JsonNode pending(String generation) {
+        return execute("active", generation, 0, 0, clock.instant(), Map.of()).path("entries");
+    }
+
+    public void replay(String generation, long member, long popup, QueueControlRepository.Reservation saved) {
+        execute("complete", generation, member, popup, clock.instant(),
+                Map.of("ticketId", saved.ticketId(), "entryId", "", "reservationId", saved.reservationId()));
+    }
+
+    public void release(QueueControlRepository.Claim claim) {
+        execute("failClaim", claim.generation(), claim.memberId(), claim.popupId(), clock.instant(),
+                Map.of("ticketId", claim.ticketId(), "entryId", claim.entryId(), "claimId", claim.claimId()));
+    }
+
     @Override public void committed(Command command, Claim claim, long reservationId) {
         execute("complete", claim.generation(), command.memberId(), command.popupId(), clock.instant(),
                 Map.of("ticketId", claim.ticketId().toString(), "entryId", claim.entryId().toString(),
