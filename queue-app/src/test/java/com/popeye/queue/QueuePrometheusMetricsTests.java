@@ -36,6 +36,8 @@ class QueuePrometheusMetricsTests {
 
         // Then
         assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("popeye_queue_context_seconds_count", "operation=\"snapshot\"",
+                "popeye_queue_unavailable_total", "popeye_queue_pool_waiting");
         assertThat(response.body().lines())
                 .anyMatch(line -> line.startsWith("http_server_requests_seconds_bucket{")
                         && line.contains("application=\"popeye-queue-app\"")

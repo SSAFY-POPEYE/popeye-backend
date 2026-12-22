@@ -135,3 +135,9 @@ API-11은 입장 후 타이머 시작 전에도 조회할 수 있다. API-12는 
 queue의 core 내부 호출은 Spring Boot가 버전을 관리하는 Apache HttpClient 5 연결 풀을 사용한다. `popeye.queue.core-client.*` 설정은 위 환경변수로 공급한다. 자동 재시도는 비활성화되어 응답을 받지 못한 POST를 클라이언트가 다시 전송하지 않는다. 앱 종료 시 연결 풀과 유휴 연결 정리 스레드를 닫는다. 기본 유휴 정리 기준 10초는 현재 core 설정의 Tomcat keep-alive 60초보다 짧으며, 배포 환경에서 core의 값을 더 짧게 바꾸면 유휴 기준도 그에 맞춰 조정해야 한다.
 
 신·구 앱의 API와 Redis 형식은 같아 혼합 배포가 가능하다. 이 변경을 원복하면 JDK 클라이언트로 돌아간다. 부하 시험 하네스에서 `-Dhttp.maxConnections`를 지정했다면 원복 시 해당 하네스 옵션도 함께 복구한다. 저장소의 운영 배포 설정에는 이 옵션이 없으며, 해당 JVM 옵션은 새 Apache 연결 풀의 크기를 제어하지 않는다.
+
+### R01 전환 전 비교 기준
+
+HTTP 경로에서 발급(최초·중복·마감·예약 완료), 내 상태, 입장은 요청당 Context 1회와 SELECT 3회다. 공통 현황 원본, 시작, 검증, 선점은 각각 1회와 2회다. 캐시 적중은 두 값 모두 0이다. 유효한 최초 발급 20만 건이면 Context 20만 회와 SELECT 60만 회에 해당한다. 실측 처리량과는 구분한다.
+
+Prometheus에서 operation별 popeye_queue_context_seconds_count와 popeye_queue_redis_seconds_sum/count, scope별 popeye_queue_context_select_total, popeye_queue_pool_waiting, reason별 popeye_queue_unavailable_total을 비교한다. Context 타이머는 연결 전 실패를 포함한 시도 횟수다. 개인 조회와 공통 폴링은 me와 snapshot으로 구분한다.
