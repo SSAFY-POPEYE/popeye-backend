@@ -1,5 +1,6 @@
 package com.popeye.backend.member;
 
+import com.popeye.backend.queue.QueueSynchronizer;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -31,18 +32,26 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "spring.datasource.hikari.minimum-idle=0")
+@SpringBootTest(properties = {
+        "spring.datasource.hikari.minimum-idle=0",
+        "popeye.queue.independent=true",
+        "popeye.queue.sync-ms=50"
+})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class AdminReportReanalysisApiTests {
@@ -62,6 +71,7 @@ class AdminReportReanalysisApiTests {
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
     @Autowired AccessTokenIssuer tokens;
+    @MockitoBean QueueSynchronizer queueSync;
     @MockitoSpyBean(name = "adminReportMetrics") Object monitoring;
 
     private final List<Long> members = new ArrayList<>();
@@ -121,6 +131,28 @@ class AdminReportReanalysisApiTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].aiStatus").value("COMPLETED"));
         verifyNoInteractions(monitoring);
+    }
+
+    @Test
+    void queueKeepsSynchronizingWhileReanalysisWaitsForAi() throws Exception {
+        // Given
+        String auth = bearer("ADMIN");
+        long id = report("FAILED", METRICS, null, 0);
+        MODE.set("hold");
+
+        // When
+        assertAccepted(auth, id);
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            clearInvocations(queueSync);
+
+            // Then
+            verify(queueSync, timeout(2000).atLeast(2)).runOnce();
+            assertEquals("ANALYZING", field(id, "ai_status"));
+        } finally {
+            release.countDown();
+        }
+        await(() -> "COMPLETED".equals(field(id, "ai_status")));
     }
 
     @Test

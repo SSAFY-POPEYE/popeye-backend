@@ -5,10 +5,12 @@ import java.time.Instant;
 import com.popeye.backend.reservation.RedisReservationQueue;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -94,7 +96,15 @@ public class QueueSynchronizer {
         private final QueueSynchronizer sync;
         Schedule(QueueSynchronizer sync) { this.sync = sync; }
 
-        @Scheduled(fixedDelayString = "${popeye.queue.sync-ms:500}")
+        // Lease renewal must not wait for a report worker blocked on an external AI call.
+        @Bean
+        static ThreadPoolTaskScheduler queueSyncScheduler() {
+            var scheduler = new ThreadPoolTaskScheduler();
+            scheduler.setThreadNamePrefix("queue-sync-");
+            return scheduler;
+        }
+
+        @Scheduled(fixedDelayString = "${popeye.queue.sync-ms:500}", scheduler = "queueSyncScheduler")
         void synchronize() {
             try {
                 sync.runOnce();
