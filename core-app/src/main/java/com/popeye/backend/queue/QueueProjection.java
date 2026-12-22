@@ -118,6 +118,11 @@ public class QueueProjection {
         if (current.running() || !generation.equals(current.generation())) throw busy();
     }
 
+    void delivered(List<Long> ids) {
+        if (ids.isEmpty()) return;
+        jdbc.sql("UPDATE queue_outbox SET delivered_at=CURRENT_TIMESTAMP(6) WHERE id IN (:ids)").param("ids", ids).update();
+    }
+
     void delivered(long id) {
         jdbc.sql("UPDATE queue_outbox SET delivered_at=CURRENT_TIMESTAMP(6) WHERE id=?").param(id).update();
     }

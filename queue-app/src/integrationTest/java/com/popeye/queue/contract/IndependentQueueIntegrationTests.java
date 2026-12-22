@@ -170,6 +170,142 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
         assertEquals(1, scalar("SELECT COUNT(*) FROM queue_reservation_claims WHERE claim_id=? AND status='FAILED'", claim));
     }
 
+    /** A reservation request that reached Redis but has not been settled there. */
+    private com.popeye.backend.queue.QueueControlRepository.Claim pendingClaim(String generation, long user, java.time.Instant at)
+            throws Exception {
+        var claim = new com.popeye.backend.queue.QueueControlRepository.Claim(generation, user, popup,
+                UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(), at);
+        var ticket = new java.util.HashMap<String, Object>(Map.of("id", claim.ticketId(), "popup", Long.toString(popup),
+                "member", Long.toString(user), "number", 1, "state", "ENTERED", "entryId", claim.entryId(), "pending", true,
+                "claimId", claim.claimId(), "claimKey", claim.requestKey()));
+        ticket.putAll(Map.of("claimSec", at.getEpochSecond(), "claimNano", at.getNano(), "startSec", at.getEpochSecond(),
+                "startNano", at.getNano(), "expireSec", at.getEpochSecond() + 300));
+        String root = PREFIX + generation + ":";
+        servers().redis("HSET", root + "tickets:" + popup, claim.ticketId(), JSON.writeValueAsString(ticket));
+        servers().redis("SADD", root + "pending", popup + "|" + claim.ticketId());
+        return claim;
+    }
+
+    @org.junit.jupiter.api.AfterEach void settleClaims() throws Exception {
+        // An unexpired claim would make the next scenario's recovery wait.
+        try (var db = servers().connection(); var update = db.createStatement()) {
+            update.executeUpdate("UPDATE queue_reservation_claims SET status='FAILED' WHERE status='PENDING'");
+        }
+    }
+
+    private boolean pending(com.popeye.backend.queue.QueueControlRepository.Claim claim) throws Exception {
+        return servers().redis("SISMEMBER", PREFIX + claim.generation() + ":pending", popup + "|" + claim.ticketId()).equals(1L);
+    }
+
+    private long selects() throws Exception {
+        try (var db = servers().connection(); var rows = db.createStatement().executeQuery("SHOW GLOBAL STATUS LIKE 'Com_select'")) {
+            assertTrue(rows.next());
+            return rows.getLong(2);
+        }
+    }
+
+    @Test void reconcilesManyPendingClaimsWithoutQueryingEachOne() throws Exception {
+        String generation = activate();
+        var control = core.getBean(com.popeye.backend.queue.QueueControlRepository.class);
+        var processing = new java.util.ArrayList<com.popeye.backend.queue.QueueControlRepository.Claim>();
+        for (int i = 0; i < 40; i++) {
+            var claim = pendingClaim(generation, 1_000_000 + i, NOW.minusSeconds(5));
+            control.recordClaim(claim);
+            processing.add(claim);
+        }
+        var failed = pendingClaim(generation, other, NOW.minusSeconds(5));
+        control.recordClaim(failed);
+        assertTrue(control.failClaim(UUID.fromString(failed.claimId())));
+        var saved = pendingClaim(generation, member, NOW.minusSeconds(5));
+        control.recordClaim(saved);
+        long reservation = reserve(member, popup, saved.ticketId());
+        var unregistered = pendingClaim(generation, 2_000_000, NOW.minusSeconds(31));
+        var justStarted = pendingClaim(generation, 2_000_001, NOW);
+        control.recordClaim(justStarted);
+        control.failClaim(UUID.fromString(justStarted.claimId()));
+
+        long before = selects();
+        synchronizeQueue();
+        long used = selects() - before;
+
+        assertTrue(used <= 20, "SELECT statements for 44 pending claims: " + used);
+        for (var claim : processing) assertTrue(pending(claim));
+        assertFalse(pending(failed));
+        assertFalse(pending(saved));
+        assertEquals(Long.toString(reservation), state(member, popup, "RESERVATION_CONFIRMED").path("reservationId").asString());
+        assertEquals(1, scalar("SELECT COUNT(*) FROM queue_reservation_claims WHERE claim_id=? AND status='COMMITTED'", saved.claimId()));
+        assertFalse(pending(unregistered));
+        assertEquals(1, scalar("SELECT COUNT(*) FROM queue_reservation_claims WHERE claim_id=? AND status='FAILED'", unregistered.claimId()));
+        // Its own request normally settles it; the next runs pick it up only if that did not happen.
+        assertTrue(pending(justStarted));
+        CLOCK.set(NOW.plusSeconds(3));
+        synchronizeQueue();
+        assertFalse(pending(justStarted));
+    }
+
+    @Test void drainsBacklogLargerThanOneBatchBeforeRenewingTheLease() throws Exception {
+        String generation = activate();
+        String lease = PREFIX + generation + ":lease";
+        reserve(member, popup, UUID.randomUUID().toString());
+        for (int i = 0; i < 250; i++) insert("INSERT INTO queue_outbox(popup_id,member_id) VALUES (?,?)", popup, member);
+        servers().redis("PEXPIRE", lease, "6000");
+        synchronizeQueue();
+        assertEquals(0, scalar("SELECT COUNT(*) FROM queue_outbox WHERE delivered_at IS NULL"));
+        assertTrue((Long) servers().redis("PTTL", lease) > 6000);
+    }
+
+    @Test void undeliverableEventStillBlocksLeaseRenewal() throws Exception {
+        String generation = activate();
+        String lease = PREFIX + generation + ":lease";
+        // No reservation row exists for this event, so delivery must fail instead of being skipped.
+        long event = insert("INSERT INTO queue_outbox(popup_id,member_id) VALUES (?,?)", popup, member);
+        try {
+            servers().redis("PEXPIRE", lease, "6000");
+            assertThrows(java.lang.reflect.InvocationTargetException.class, this::synchronizeQueue);
+            assertTrue((Long) servers().redis("PTTL", lease) <= 6000);
+            assertEquals(1, scalar("SELECT COUNT(*) FROM queue_outbox WHERE id=? AND delivered_at IS NULL", event));
+        } finally {
+            try (var db = servers().connection(); var delete = db.prepareStatement("DELETE FROM queue_outbox WHERE id=?")) {
+                delete.setLong(1, event);
+                delete.executeUpdate();
+            }
+        }
+    }
+
+    @Test void synchronizesWhileReservationsHoldEveryPooledConnection() throws Exception {
+        String generation = activate();
+        String lease = PREFIX + generation + ":lease";
+        var control = core.getBean(com.popeye.backend.queue.QueueControlRepository.class);
+        // Cover every database path of the synchronizer: expiry, reconciliation, popup and member events.
+        var expired = pendingClaim(generation, 3_000_000, NOW.minusSeconds(20));
+        control.recordClaim(expired);
+        var unregistered = pendingClaim(generation, 3_000_001, NOW.minusSeconds(20));
+        var saved = pendingClaim(generation, member, NOW);
+        control.recordClaim(saved);
+        reserve(member, popup, saved.ticketId());
+        insert("INSERT INTO queue_outbox(popup_id) VALUES (?)", popup);
+        insert("INSERT INTO queue_outbox(popup_id,member_id) VALUES (?,?)", popup, member);
+        CLOCK.set(NOW.plusSeconds(11));
+        servers().redis("PEXPIRE", lease, "6000");
+
+        var pool = core.getBean(javax.sql.DataSource.class);
+        var held = new java.util.ArrayList<java.sql.Connection>();
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            // The default HikariCP pool size, which production also uses.
+            for (int i = 0; i < 10; i++) held.add(pool.getConnection());
+            executor.submit(() -> { synchronizeQueue(); return null; }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            for (var connection : held) connection.close();
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(40, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertTrue((Long) servers().redis("PTTL", lease) > 6000);
+        for (var claim : java.util.List.of(expired, unregistered, saved)) assertFalse(pending(claim));
+        assertEquals(0, scalar("SELECT COUNT(*) FROM queue_outbox WHERE popup_id=? AND delivered_at IS NULL", popup));
+    }
+
     @Test void workerAdmitsAndExpiresWithoutCallingCore() throws Exception {
         activate();
         String id = ticket(member);

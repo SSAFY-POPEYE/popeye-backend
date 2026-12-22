@@ -160,6 +160,8 @@ queue에도 POPEYE_QUEUE_INDEPENDENT=true를 지정하면 발급은 queue.lua v2
 
 독립 모드의 queue 워커는 Redis 호출과 만료만 처리한다. core의 대조 작업은 기본 500ms마다 실행하며 POPEYE_QUEUE_SYNC_MS로 조절한다. Redis pending과 DB에만 남은 선점을 모두 검사한다. 실패 확정 후 동일 claimId만 해제하며 커밋된 예약은 Outbox를 통해 재전달한다. 대조 실패, 만료된 허가, 미처리 배치가 남아 있으면 허가를 갱신하지 않는다. popeye_queue_outbox_oldest_seconds를 확인한다.
 
+대조 작업은 예약과 분리된 전용 DB 연결 풀(queue-sync, 최대 2개, 연결 대기 2초)만 사용한다. 접수 후 2초가 지난 선점을 한 번에 조회해 대조하고, 그보다 최근 선점은 예약 요청이 직접 정리하도록 다음 주기로 넘긴다. 미전달 이벤트는 100건씩 별도 트랜잭션으로 이어서 전달하며, 모두 비운 뒤에만 허가를 갱신한다. 앱 인스턴스마다 MySQL 연결이 최대 2개 늘어나므로 max_connections 여유를 확인한다. 풀 지표는 hikaricp_connections_*의 pool 라벨로 구분한다.
+
 ### R08 운영 명령과 호출 한도
 
 독립 모드에서 기존 POST /internal/queue/resume 명령은 core 사설 주소에 전송한다. 기존 내부 보안 체인이 X-Internal-Secret을 요구한다. 이 명령은 새 회차 준비와 활성화를 한 번에 수행하므로, 적재 결과를 먼저 살펴볼 때는 recover와 activate를 분리한다. queue의 기존 내부 HTTP 컨트롤러는 독립 모드에서 비활성화한다. 한 회차의 모든 워커가 동일한 interval과 batch를 사용해야 한다. 호출 수는 UTC 기준 interval 구간마다 한 번만 충전하고 전역·팝업 한도는 호출마다 다시 검증한다.
