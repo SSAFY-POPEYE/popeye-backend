@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.popeye.backend.queue.QueueControlRepository;
 import com.popeye.queue.QueueApplication;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -248,6 +250,62 @@ class ReservationQueueIntegrationTests extends QueueWorkflowSupport {
     }
 
     private record Attempt(long member, String token, HttpResponse<String> response) {}
+
+    @Test
+    void completionDoesNotWaitForAnotherMembersLockedPendingClaim() throws Exception {
+        // Given: A is already committed, while B holds its claim lock inside a reservation transaction.
+        var control = core.getBean(QueueControlRepository.class);
+        expect(book(member, startedToken(), UUID.randomUUID().toString(), slot), 201, "RESERVATION_CONFIRMED");
+        var saved = control.reservation(member, popup);
+        var pending = new QueueControlRepository.Claim(generationMarker(), other, popup,
+                UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(), CLOCK.instant());
+        control.recordClaim(pending);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor(); var writer = servers().connection()) {
+            writer.setAutoCommit(false);
+            try (var lock = writer.prepareStatement(
+                    "SELECT claim_id FROM queue_reservation_claims WHERE claim_id=? FOR UPDATE")) {
+                lock.setString(1, pending.claimId());
+                try (var rows = lock.executeQuery()) { assertTrue(rows.next()); }
+                // When: A's duplicate notification must finish before B releases the row.
+                var result = executor.submit(() -> control.committed(member, popup, saved.ticketId(),
+                        UUID.randomUUID().toString(), saved.reservationId()));
+                assertTrue(result.get(3, TimeUnit.SECONDS));
+            } finally {
+                writer.rollback();
+            }
+            // Then: the notification did not change B's pending claim.
+            assertEquals(1, claims(other, "PENDING"));
+        } finally {
+            control.failClaim(UUID.fromString(pending.claimId()));
+        }
+    }
+
+    @Test
+    void completionRepairsOnlyMatchingPendingClaimsAfterVerifyingTheReservation() throws Exception {
+        // Given: a matching attempt still needs reconciliation after the reservation was saved.
+        var control = core.getBean(QueueControlRepository.class);
+        expect(book(member, startedToken(), UUID.randomUUID().toString(), slot), 201, "RESERVATION_CONFIRMED");
+        var saved = control.reservation(member, popup);
+        String entry = UUID.randomUUID().toString();
+        var pending = new QueueControlRepository.Claim(generationMarker(), member, popup, saved.ticketId(),
+                entry, UUID.randomUUID().toString(), UUID.randomUUID().toString(), CLOCK.instant());
+        control.recordClaim(pending);
+        try {
+            // When: mismatched identifiers must not settle the attempt.
+            assertFalse(control.committed(member, popup, saved.ticketId(), entry, "0"));
+            assertFalse(control.committed(member, popup, UUID.randomUUID().toString(), entry, saved.reservationId()));
+            assertTrue(control.committed(member, popup, saved.ticketId(), UUID.randomUUID().toString(), saved.reservationId()));
+            assertEquals(1, claims(member, "PENDING"));
+            // Then: the valid notification and its replay preserve both committed attempts.
+            assertTrue(control.committed(member, popup, saved.ticketId(), entry, saved.reservationId()));
+            assertTrue(control.committed(member, popup, saved.ticketId(), entry, saved.reservationId()));
+            assertEquals(2, claims(member, "COMMITTED"));
+            assertEquals(0, claims(member, "PENDING"));
+        } finally {
+            control.failClaim(UUID.fromString(pending.claimId()));
+        }
+    }
 
     @Test
     void completedTicketBeginReplaysOriginalClaimAndBookingNeverDuplicates() throws Exception {
