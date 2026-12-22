@@ -1,0 +1,13 @@
+name: popeye-status
+services:
+  nginx:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:?private IPv4 required}:80:80"
+    environment:
+      CACHE_EPOCH: "${CACHE_EPOCH:?set a fresh cache epoch on generation change}"
+      NGINX_ENVSUBST_FILTER: '^CACHE_EPOCH$$'
+    volumes:
+      - ./nginx/status.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - "${UPSTREAM_DIR:?absolute path to generated upstream directory}:/etc/popeye:ro"
