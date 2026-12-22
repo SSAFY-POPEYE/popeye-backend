@@ -114,6 +114,8 @@ class ReservationRepository {
                 .param("createdAtEpoch", BigDecimal.valueOf(createdAt.getEpochSecond())
                         .add(BigDecimal.valueOf(createdAt.getNano(), 9)))
                 .update(keyHolder, "id");
+        jdbc.sql("INSERT INTO queue_outbox(popup_id, member_id) VALUES (?, ?)")
+                .param(command.popupId()).param(command.memberId()).update();
         return new Booking(keyHolder.getKey().longValue(), number, command.popupId(), command.slotId(), createdAt);
     }
 

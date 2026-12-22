@@ -52,4 +52,20 @@ class QueueContextIntegrationTests extends QueueWorkflowSupport {
             assertEquals(ticket, data.path("reservation").path("ticketId").asString());
         } else assertTrue(data.path("reservation").isNull());
     }
+    @Test void popupAndOutboxShareCommitAndRollback() throws Exception {
+        var repo = core.getBean(com.popeye.backend.popup.repository.PopupCreateRepository.class);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                core.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+        var date = java.time.LocalDate.parse("2030-06-01");
+        var request = new com.popeye.backend.popup.dto.PopupCreateRequest("Test", "Seoul", "Fixture",
+                date, date.plusDays(1), NOW, 1, java.util.List.of());
+        for (boolean rollback : new boolean[]{true, false}) {
+            long id = tx.execute(status -> {
+                long created = repo.insert(owner, request);
+                if (rollback) status.setRollbackOnly();
+                return created;
+            });
+            assertEquals(rollback ? 0 : 1, scalar("SELECT COUNT(*) FROM queue_outbox WHERE popup_id=? AND delivered_at IS NULL", id));
+        }
+    }
 }

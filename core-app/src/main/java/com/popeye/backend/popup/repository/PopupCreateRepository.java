@@ -113,6 +113,7 @@ public class PopupCreateRepository {
                     """).param(popupId).param(epoch(slot.startsAt())).param(epoch(slot.endsAt()))
                     .param(slot.capacity()).update();
         }
+        jdbc.sql("INSERT INTO queue_outbox(popup_id) VALUES (?)").param(popupId).update();
         return popupId;
     }
 
