@@ -44,4 +44,32 @@ class IndependentQueueIntegrationTests extends QueueWorkflowSupport {
         operator("pause", generation);
         assertNull(servers().redis("GET", PREFIX + "generation"));
     }
+
+    private String activate() throws Exception {
+        String generation = prepare();
+        operator("activate", generation);
+        return generation;
+    }
+
+    @Test void issueWithoutCoreAndFenceLostIndexOrLease() throws Exception {
+        reserve(other, popup, UUID.randomUUID().toString());
+        long future = popup(NOW.plusSeconds(1), NOW.plusSeconds(9), "ENABLED", 0);
+        long hidden = popup(NOW, NOW.plusSeconds(9), "DISABLED", 0);
+        String root = PREFIX + activate() + ":";
+        stopCore();
+        var ids = concurrently(8, () -> {
+            var result = issue(member, popup).andReturn().getResponse();
+            assertTrue(java.util.Set.of(200, 201).contains(result.getStatus()));
+            return JSON.readTree(result.getContentAsString()).at("/data/ticket/ticketId").asString();
+        });
+        assertEquals(1, new java.util.HashSet<>(ids).size());
+        assertEquals(1L, servers().redis("HLEN", root + "tickets:" + popup));
+        error(issue(other, popup), 409, "ALREADY_RESERVED");
+        error(issue(member, future), 403, "QUEUE_NOT_OPEN");
+        error(issue(member, hidden), 404, "POPUP_NOT_FOUND");
+        servers().redis("DEL", root + "reserved:" + popup);
+        error(issue(member, popup), 503, "SERVICE_BUSY");
+        servers().redis("DEL", root + "lease");
+        error(issue(member, future), 503, "SERVICE_BUSY");
+    }
 }
