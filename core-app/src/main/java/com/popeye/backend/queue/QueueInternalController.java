@@ -52,6 +52,13 @@ public class QueueInternalController {
         if (projection != null) projection.activate(body.generation());
         else control.activate(body.generation());
     }
+    @PostMapping("/resume") void resume() {
+        if (projection == null) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND);
+        var next = projection.recover();
+        projection.activate(next.generation());
+    }
+
     @PostMapping("/claims") java.util.Map<String, String> claim(@RequestBody QueueControlRepository.Claim body) {
         return java.util.Map.of("claimId", control.recordClaim(body));
     }

@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("popeye.queue")
 public record QueueSettings(String coreBaseUrl, String internalSecret, int globalCapacity, int popupCapacity,
                             int callBatchSize, Duration callGrace, Duration autoStartDelay, Duration bookingDuration,
-                            Duration historyRetentionAfterClose, Worker worker) {
+                            Duration historyRetentionAfterClose, Worker worker, boolean independent) {
     public record Worker(boolean enabled, Duration interval) {}
     public QueueSettings {
         callGrace = callGrace == null ? Duration.ofSeconds(180) : callGrace;
@@ -20,8 +20,8 @@ public record QueueSettings(String coreBaseUrl, String internalSecret, int globa
         }
         if (globalCapacity < 0 || popupCapacity < 0 || callBatchSize < 0) throw new IllegalArgumentException("Queue capacities cannot be negative");
         if (worker.enabled() && (globalCapacity < 1 || popupCapacity < 1 || callBatchSize < 1
-                || worker.interval() == null || worker.interval().isZero() || worker.interval().isNegative()
-                || coreBaseUrl == null || coreBaseUrl.isBlank() || internalSecret == null || internalSecret.isBlank())) {
+                || worker.interval() == null || worker.interval().toMillis() < 1 || worker.interval().isNegative()
+                || (!independent && (coreBaseUrl == null || coreBaseUrl.isBlank() || internalSecret == null || internalSecret.isBlank())))) {
             throw new IllegalArgumentException("Enabled queue worker requires explicit capacity, interval and core service configuration");
         }
     }

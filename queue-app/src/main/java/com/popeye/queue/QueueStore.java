@@ -50,6 +50,10 @@ public class QueueStore {
         args.put("duration", settings.bookingDuration().toSeconds()); args.put("retention", settings.historyRetentionAfterClose().toSeconds());
         args.put("globalCapacity", settings.globalCapacity()); args.put("popupCapacity", settings.popupCapacity());
         args.put("batch", settings.callBatchSize());
+        if (generation.isEmpty() && action.equals("worker")) {
+            var interval = settings.worker().interval();
+            args.put("intervalMs", interval == null ? 1000 : Math.max(1, interval.toMillis()));
+        }
         final JsonNode result;
         try {
             String output = meters.timer("popeye.queue.redis", "operation", action)

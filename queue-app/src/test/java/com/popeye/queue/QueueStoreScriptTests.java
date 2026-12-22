@@ -21,7 +21,7 @@ class QueueStoreScriptTests {
             expected = new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
         var settings = new QueueSettings("http://127.0.0.1", "script-test-only", 2, 2, 2,
-                null, null, null, null, null);
+                null, null, null, null, null, false);
         // When: construction must eagerly read the production resource without contacting Redis or core.
         var store = new QueueStore(mock(StringRedisTemplate.class), mock(CoreQueueClient.class), settings);
         var script = assertInstanceOf(DefaultRedisScript.class, ReflectionTestUtils.getField(store, "script"));

@@ -24,8 +24,6 @@ public class QueueService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final DateTimeFormatter TIME = DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(ZoneId.of("Asia/Seoul"));
     @Autowired private MeterRegistry meters = new SimpleMeterRegistry();
-    @org.springframework.beans.factory.annotation.Value("${popeye.queue.independent:false}")
-    private boolean independent;
     private final CoreQueueClient core;
     private final QueueStore store;
     private final Clock clock;
@@ -46,7 +44,7 @@ public class QueueService {
 
     public Reply me(long member, long popup) {
         Instant now = clock.instant();
-        if (independent) {
+        if (settings.independent()) {
             var result = store.independent("inspect", member, popup, now, Map.of());
             return result.has("reservationId") ? confirmedState(popup, result.path("reservationId").asString(), now)
                     : state(result, popup, now);
@@ -60,7 +58,7 @@ public class QueueService {
 
     public Outcome issue(long member, long popup, String pointer) {
         Instant now = clock.instant();
-        if (independent) {
+        if (settings.independent()) {
             var result = store.independent("issue", member, popup, now,
                     Map.of("newTicketId", UUID.randomUUID().toString(), "pointer", pointer == null ? "" : pointer));
             return new Outcome(result.path("status").asInt(), state(result, popup, now));
@@ -82,7 +80,7 @@ public class QueueService {
 
     public Reply snapshot(long popup) {
         Instant now = clock.instant();
-        var result = independent ? store.independent("snapshot", 0, popup, now, Map.of()) : httpSnapshot(popup, now);
+        var result = settings.independent() ? store.independent("snapshot", 0, popup, now, Map.of()) : httpSnapshot(popup, now);
         return new Reply("QUEUE_STATUS", new Snapshot(Long.toString(popup), result.path("number").asLong(),
                 formatTime(Instant.ofEpochSecond(result.path("observedSec").asLong(), result.path("observedNano").asInt()))));
     }
@@ -97,12 +95,12 @@ public class QueueService {
 
     public Reply enter(long member, long popup, String ticketId) {
         Instant now = clock.instant();
-        var context = independent ? null : context("enter", member, popup, now);
+        var context = settings.independent() ? null : context("enter", member, popup, now);
         if (context != null && reservation(context) != null) return confirmedEntry(reservation(context));
         byte[] secret = new byte[32]; RANDOM.nextBytes(secret);
         var extra = Map.<String, Object>of("ticketId", ticketId, "newEntryId", UUID.randomUUID().toString(),
                 "newEntryToken", Base64.getUrlEncoder().withoutPadding().encodeToString(secret));
-        var result = independent ? store.independent("enter", member, popup, now, extra)
+        var result = settings.independent() ? store.independent("enter", member, popup, now, extra)
                 : execute(context, "enter", member, popup, now, extra);
         if (result.has("reservationId")) return confirmedEntry(result.path("reservationId").asString());
         return new Reply("ENTRY_GRANTED", entry(result.path("ticket"), popup, now));
@@ -115,7 +113,7 @@ public class QueueService {
     public Reply start(long member, long popup, String token) {
         Instant now = clock.instant();
         var extra = Map.<String, Object>of("token", token == null ? "" : token);
-        var result = independent ? store.independent("start", member, popup, now, extra)
+        var result = settings.independent() ? store.independent("start", member, popup, now, extra)
                 : execute(context("start", popup, now), "start", member, popup, now, extra);
         var entry = entry(result.path("ticket"), popup, now);
         return new Reply("ENTRY_STARTED", new Started(entry.entryId(), entry.startedAt(), entry.expiresAt(),

@@ -13,6 +13,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+        name = "popeye.queue.independent", havingValue = "false", matchIfMissing = true)
 @RequestMapping("/internal/queue")
 public class QueueInternalController {
     private final QueueService service;
