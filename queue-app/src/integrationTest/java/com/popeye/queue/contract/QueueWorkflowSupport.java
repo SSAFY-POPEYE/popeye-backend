@@ -51,17 +51,20 @@ abstract class QueueWorkflowSupport extends QueueContractSupport {
     }
     @BeforeEach void fixtures() throws Exception {
         CLOCK.set(NOW);
-        ensureCore();
+        ensureCore(independent());
         // Unique MySQL IDs and a dedicated Redis database isolate scenarios. Queue workers are disabled.
         servers().redis("FLUSHDB");
         // Recovery control is durable; explicitly initialise a new test scenario via the production control seam
         // when implemented. No fake recovery implementation is registered.
-        if (context.containsBean("queueRecoveryControl")) resume();
+        if (!independent() && context.containsBean("queueRecoveryControl")) resume();
         owner = user(); member = user(); other = user();
         popup = popup(NOW.minusSeconds(1), NOW.plusSeconds(3 * 86400), "ENABLED", 0);
         slot = scalar("SELECT id FROM popup_slots WHERE popup_id=?", popup);
     }
-    static synchronized void ensureCore() {
+    boolean independent() { return false; }
+    static void ensureCore() { ensureCore(false); }
+    static synchronized void ensureCore(boolean independent) {
+        if (core != null && independent != core.getEnvironment().getProperty("popeye.queue.independent", Boolean.class, false)) stopCore();
         if (core != null) return;
         var servers = servers();
         core = new SpringApplicationBuilder(PopeyeBackendApplication.class)
@@ -76,7 +79,8 @@ abstract class QueueWorkflowSupport extends QueueContractSupport {
                         "--popeye.auth.public-key-path=" + KEY_DIRECTORY.resolve("public.pem"),
                         "--popeye.auth.access-token-ttl=3600s", "--popeye.auth.max-concurrent-logins=2",
                         "--popeye.queue.internal-secret=queue-contract-test-only",
-                        "--popeye.queue.base-url=http://127.0.0.1:" + servers.queuePort);
+                        "--popeye.queue.independent=" + independent, "--popeye.queue.sync-enabled=false",
+                        "--popeye.queue.base-url=" + (independent ? "false" : "http://127.0.0.1:" + servers.queuePort));
         var startedCore = core;
         Runtime.getRuntime().addShutdownHook(new Thread(startedCore::close));
     }

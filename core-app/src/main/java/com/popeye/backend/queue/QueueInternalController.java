@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/internal/queue")
 public class QueueInternalController {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private QueueProjection projection;
     private final QueueControlRepository control;
     public QueueInternalController(QueueControlRepository control) { this.control = control; }
     public record Generation(String generation) {}
@@ -34,15 +36,22 @@ public class QueueInternalController {
     @GetMapping("/context") QueueControlRepository.Context context(@RequestParam(required = false) Long memberId, @RequestParam long popupId) {
         return control.context(memberId, popupId);
     }
-    @PostMapping("/pause") void pause(@RequestBody Generation body) { control.pause(body.generation()); }
+    @PostMapping("/pause") void pause(@RequestBody Generation body) {
+        if (projection != null) projection.pause(body.generation());
+        else control.pause(body.generation());
+    }
     @PostMapping("/recover") QueueControlRepository.Control recover() {
+        if (projection != null) return projection.recover();
         control.pause(control.control().generation());
         while (control.expireClaims() == QueueControlRepository.EXPIRY_BATCH_SIZE) {
             // Each batch commits before taking more row locks.
         }
         return control.prepareRecovery();
     }
-    @PostMapping("/activate") void activate(@RequestBody Generation body) { control.activate(body.generation()); }
+    @PostMapping("/activate") void activate(@RequestBody Generation body) {
+        if (projection != null) projection.activate(body.generation());
+        else control.activate(body.generation());
+    }
     @PostMapping("/claims") java.util.Map<String, String> claim(@RequestBody QueueControlRepository.Claim body) {
         return java.util.Map.of("claimId", control.recordClaim(body));
     }

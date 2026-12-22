@@ -49,7 +49,7 @@ public class QueueControlRepository {
 
     public Control control() { return control(false); }
 
-    private Control control(boolean lock) {
+    Control control(boolean lock) {
         return jdbc.sql("SELECT generation, running FROM queue_control WHERE id=1" + (lock ? " FOR UPDATE" : ""))
                 .query((row, index) -> new Control(row.getString(1), row.getBoolean(2))).single();
     }
