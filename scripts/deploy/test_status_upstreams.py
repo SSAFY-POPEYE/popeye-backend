@@ -28,13 +28,12 @@ def test():
                 conf = Path(directory, label + ".conf")
                 conf.write_text('server { listen 8081; location ~ /popups/99/ { return 503; } '
                                 'location ~ /popups/7/ { '
-                                'if (-f /etc/popeye/outage) { return 503; } '
+                                'if (-f /tmp/outage) { return 503; } '
                                 'add_header Cache-Control "public, max-age=1, stale-while-revalidate=1, stale-if-error=0"; '
                                 'return 200 "$request_id"; } '
                                 'location / { return 200 "' + label + '"; } }')
                 docker("run", "-d", "--name", target, "--network", name, "-v",
-                       f"{conf}:/etc/nginx/conf.d/default.conf:ro",
-                       "-v", f"{directory}:/etc/popeye:ro", image)
+                       f"{conf}:/etc/nginx/conf.d/default.conf:ro", image)
                 containers.append(target)
                 return docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", target)
 
@@ -97,7 +96,11 @@ def test():
                 return status == 200 and state == "HIT" and body != initial and policy == "no-store"
 
             until(updated)
-            Path(directory, "outage").touch()
+            # Use container-local files so worker access does not depend on host tempdir permissions.
+            for label in ("one", "two"):
+                docker("exec", name + "-" + label, "touch", "/tmp/outage")
+            # Confirm the fault at the origin, independently of stale cache handling.
+            assert request(snapshot + "?probe=origin")[:2] == (503, "BYPASS")
             until(lambda: request(snapshot)[1] == "STALE")
             deadline = time.monotonic() + 1.5
             until(lambda: request(snapshot)[0] == 503)
