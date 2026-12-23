@@ -275,7 +275,7 @@ class QueueWorkflowIntegrationTests extends QueueWorkflowSupport {
         // Then
         assertEquals(3, data.size()); assertEquals(Long.toString(popup), data.path("popupId").asString());
         assertEquals(2, data.path("currentEntryNumber").asLong()); instant(data, "observedAt");
-        actions.andExpect(header().string("Cache-Control", "public, max-age=0, s-maxage=1, must-revalidate"));
+        actions.andExpect(header().string("Cache-Control", "public, max-age=1, stale-while-revalidate=1, stale-if-error=0"));
         String vary = actions.andReturn().getResponse().getHeader("Vary");
         assertTrue(vary == null || !vary.toLowerCase().contains("authorization"));
         assertFalse(data.has("entryToken")); assertFalse(data.has("ticket"));
