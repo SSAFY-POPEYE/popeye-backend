@@ -39,7 +39,12 @@ server {
         proxy_no_cache $private_request $skip_status $upstream_http_set_cookie;
         proxy_cache_valid 200 1s;
         proxy_cache_lock on;
+        # Bound stale reuse by the origin's stale-while-revalidate window.
+        # A blanket "updating" override would bypass that limit.
         proxy_cache_use_stale off;
+        proxy_cache_background_update on;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "no-store" always;
         add_header X-Cache $upstream_cache_status always;
     }
     location / { return 404; }

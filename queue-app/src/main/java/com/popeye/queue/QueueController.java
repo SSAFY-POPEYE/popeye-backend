@@ -41,7 +41,7 @@ public class QueueController {
     }
     @GetMapping(value="/popups/{popupId}/queue/status", produces=MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<?> snapshot(@PathVariable String popupId) {
-        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "public, max-age=0, s-maxage=1, must-revalidate")
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "public, max-age=1, stale-while-revalidate=1, stale-if-error=0")
                 .body(queue.snapshot(id(popupId)));
     }
     @PostMapping(value="/popups/{popupId}/entry", produces=MediaType.APPLICATION_JSON_VALUE)

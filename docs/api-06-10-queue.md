@@ -40,7 +40,7 @@ API-09의 entry data는 다음 열 개 키를 사용한다. API-06~10의 모든 
 
 API-10 data는 `entryId`, `startedAt`, `expiresAt`, `remainingSeconds`, `serverTime` 다섯 키다. API-09에 늦게 도착한 요청보다 MySQL 확정 예약이 우선하면 `RESERVATION_CONFIRMED`, `data={reservationId}`를 반환한다. API-06도 확정 예약을 우선하며 API-07은 409 ALREADY_RESERVED다.
 
-API-08 data는 `popupId`, `currentEntryNumber`, `observedAt` 세 키다. 아직 호출 전이면 번호는 0이다. 번호는 호출한 가장 큰 대기번호이며 실제 대기 인원 수가 아니다. observedAt은 원본 스냅샷 생성 시각의 소수 초를 버린 값으로, 읽기 요청마다 갱신하지 않는다. 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴링 간격은 2초이며 실제 Nginx TTL·라우팅은 배포 담당 작업이다.
+API-08 data는 `popupId`, `currentEntryNumber`, `observedAt` 세 키다. 아직 호출 전이면 번호는 0이다. 번호는 호출한 가장 큰 대기번호이며 실제 대기 인원 수가 아니다. observedAt은 원본 스냅샷 생성 시각의 소수 초를 버린 값으로, 읽기 요청마다 갱신하지 않는다. 원본 성공 헤더는 `public, max-age=1, stale-while-revalidate=1, stale-if-error=0`이다. 외부 Nginx 응답은 `Cache-Control: no-store`이며 폴링 간격은 2초다. 캐시 응답은 원본의 `observedAt`을 유지한다. 공유 캐시는 1초간 유효하고 만료 후 1초 동안만 갱신 중 이전 응답을 허용한다. 원본 장애로 이 기간을 연장하지 않는다.
 
 개인 성공·오류에는 `Cache-Control: no-store`를 적용하고 세션·쿠키를 생성하지 않는다. 오류는 `{code,message,fieldErrors}`이며 400 외에는 빈 fieldErrors를 반환한다. 공개 현황 오류도 캐시하지 않는다.
 

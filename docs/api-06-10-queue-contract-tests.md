@@ -18,7 +18,7 @@
 
 공통 인증은 기존 RS256 JWT 검증기를 사용한다. 테스트 토큰도 실제 core 발급기로 생성한다. 잘못된 ID·필드 타입은 400 VALIDATION_FAILED, 미인증·만료·변조 JWT는 401 UNAUTHORIZED이며 인증이 업무 처리보다 앞선다. 성공은 code/data, 오류는 code/message/fieldErrors 구조를 검증한다. JSON, no-store 지시어, 세션·쿠키 미생성도 확인한다. no-store와 의미가 같은 추가 캐시 금지 지시어는 허용한다.
 
-API-08 성공 헤더는 `public, max-age=0, s-maxage=1, must-revalidate`다. 폴링은 2초이며 캐시 적중 시 observedAt을 새로 쓰지 않는다. 캐시 계층의 실제 TTL·CDN 동작은 이 서버 테스트로 입증하지 않는다.
+API-08 원본 성공 헤더는 `public, max-age=1, stale-while-revalidate=1, stale-if-error=0`이다. 외부 Nginx 응답은 `Cache-Control: no-store`이며 폴링 간격은 2초다. 캐시 응답은 원본의 `observedAt`을 유지한다. 실제 캐시 동작은 `python3 scripts/deploy/test_status_upstreams.py`로 검증한다.
 
 ### 시간과 재줄서기
 

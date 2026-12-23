@@ -161,7 +161,13 @@ python3 scripts/deploy/status_upstreams.py "$UPSTREAM_DIR" 10.0.2.12 10.0.2.13 -
 
 대상 교체 시 이전 목록을 보관하고 새 목록 전체를 전달한다. 생성기가 사설 IPv4를 검증하고 파일을 원자적으로 교체한 뒤 nginx -t 성공 시에만 reload한다. 명령 실패 시 기존 파일을 복원한다. 상태 확인 실패 시 이전 목록으로 같은 명령을 실행한다. 회차 교체 시 CACHE_EPOCH도 변경하고 컨테이너를 다시 생성한다. 내부 ALB 삭제는 별도 승인과 복원 리허설이 필요하다.
 
-격리 Docker 검증은 `python3 scripts/deploy/test_status_upstreams.py`로 실행한다.
+### API-08 대기 현황 캐시
+
+- 개인 정보가 없는 공통 현황 200 응답에만 적용한다. 인증 헤더, 쿠키, 입장 토큰 또는 쿼리가 있는 요청은 캐시를 우회한다.
+- 원본의 `public, max-age=1, stale-while-revalidate=1, stale-if-error=0`을 따른다. Nginx는 만료 후 1초 이내에 요청이 들어오면 이전 값을 반환하며 백그라운드에서 갱신한다. 요청이 없으면 갱신하지 않는다. 허용 기간이 지난 요청은 원본 응답을 기다린다. Nginx는 초 단위로 만료를 판단하므로 실제 저장 후 경과 시간과 차이가 날 수 있다.
+- `proxy_cache_use_stale off`를 유지해 원본 헤더의 범위를 따른다. `updating`을 설정하면 헤더의 1초 제한보다 우선한다. 장애 시 추가 유예는 없다. 캐시 경로와 일반 게이트웨이 모두 외부에는 `Cache-Control: no-store`만 전달한다. CloudFront의 API 캐시는 비활성 상태를 유지한다.
+- Nginx를 먼저 적용한 뒤 대기열 앱을 교체한다. 공개 경로에서 `no-store`와 MISS → HIT → STALE → HIT를 확인한다. 복구는 대기열 앱을 먼저 되돌리고 기존 캐시가 만료된 뒤 Nginx를 복원한다.
+- 격리 Docker 검증은 `python3 scripts/deploy/test_status_upstreams.py`로 실행한다.
 
 ## R10 독립 경로 검증과 복원
 
